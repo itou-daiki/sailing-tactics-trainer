@@ -155,7 +155,7 @@ export default function App() {
             <p>420教育用モデル v0.4　｜　1艇身 = 4.2m</p>
             <p>判断の練習用です。実際の海面では波・潮・艇速差も考えます。</p>
           </div>
-          <p className="site-credit">Created by Dit-Lab.</p>
+          <p className="site-credit">Created by Dit-Lab,(Daiki ITO)</p>
         </footer>
       </main>
     </>

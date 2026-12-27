@@ -42,6 +42,7 @@ function ResultSummary({
   onBack: () => void;
 }) {
   const [shareLabel, setShareLabel] = useState("結果を共有");
+  const [manualResult, setManualResult] = useState("");
   const finalGain = replay.finalRelativeGain;
   const recommendedId: LessonId = prediction.evaluation.diagnosis
     ? "ladder-rungs"
@@ -51,9 +52,11 @@ function ResultSummary({
   const recommended = LESSON_BY_ID.get(recommendedId)!;
 
   const share = async () => {
+    setManualResult("");
+    const timing = replay.userTackTime === null ? "なし" : replay.userTackTime + "秒";
     const shareData = {
       title: "SHIFT｜420 TACTICS",
-      text: `420戦術トレーニング「右振れ後のタック」判断スコア ${overallScore}/100`,
+      text: `420戦術トレーニング「右振れ後のタック」判断スコア ${overallScore}/100\n自分のタック ${timing} ／ コーチ例 ${COACH_TACK_TIME}秒\n風が戻った後の差 ${finalGain.toFixed(1)}艇身`,
       url: window.location.href,
     };
     try {
@@ -64,8 +67,13 @@ function ResultSummary({
         await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`);
         setShareLabel("リンクをコピーしました");
       }
-    } catch {
-      setShareLabel("共有を中止しました");
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        setShareLabel("結果を共有");
+      } else {
+        setShareLabel("もう一度共有");
+        setManualResult(`${shareData.text}\n${shareData.url}`);
+      }
     }
   };
 
@@ -126,6 +134,11 @@ function ResultSummary({
         <small>{recommended.objective}</small>
       </div>
 
+      {manualResult && <label style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+        自動で共有できません。次の結果を選んでコピーしてください。
+        <textarea readOnly rows={5} style={{ width: "100%" }} value={manualResult}
+          onFocus={event => event.currentTarget.select()} />
+      </label>}
       <div className="result-actions">
         {recommendedId === "shift-cross" ? (
           <button type="button" className="primary-action" onClick={onRetry}>同じ海面でもう一度</button>

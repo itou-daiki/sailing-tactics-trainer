@@ -6,6 +6,16 @@ import {
 } from "./raceSimulation";
 
 describe("実戦レースシミュレーション", () => {
+  it("同じ秒のタック連打で向きが戻らず、操作を一回だけ記録する", () => {
+    const replay = runRaceScenario(DEFAULT_RACE_CONFIG, [
+      { time: -55, type: "tack" },
+      { time: -55, type: "accelerate" },
+      { time: -55, type: "tack" },
+    ]);
+    expect(replay.actions).toHaveLength(2);
+    expect(replay.frames[5].user.tack).not.toBe(replay.frames[4].user.tack);
+  });
+
   it("RRS 26の5分・4分・1分・スタート信号をレース時刻で返す", () => {
     const replay = runRaceScenario(DEFAULT_RACE_CONFIG, []);
 

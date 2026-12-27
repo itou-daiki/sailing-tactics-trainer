@@ -13,6 +13,18 @@ describe("学習進捗", () => {
     expect(parseProgress('{"version":2}')).toEqual(EMPTY_PROGRESS);
   });
 
+  it.each([{ attempts: -1 }, { bestScore: 110 }, { lastScore: -1 }, { bestScore: 20 }])(
+    "矛盾した記録 %o を除外して他のレッスンを残す",
+    (invalid) => {
+      const entry = { attempts: 1, bestScore: 80, lastScore: 80, confidence: "sure", completedAt: "2026-01-01" };
+      const raw = JSON.stringify({ version: 1, lessons: {
+        "ladder-rungs": { ...entry, ...invalid },
+        "shift-cross": entry,
+      } });
+      expect(parseProgress(raw).lessons).toEqual({ "shift-cross": entry });
+    },
+  );
+
   it("再挑戦では最高点を残し、試行回数を増やす", () => {
     const first = recordAttempt(EMPTY_PROGRESS, "ladder-rungs", 86, "thinking", undefined, "2026-01-01");
     const second = recordAttempt(first, "ladder-rungs", 52, "guessing", "position-only-thinking", "2026-01-02");

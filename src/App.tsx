@@ -28,9 +28,15 @@ const getRouteFromHash = (): AppRoute => {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() => getRouteFromHash());
-  const [progress, setProgress] = useState<CourseProgress>(() =>
-    parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY)),
-  );
+  const [initial] = useState(() => {
+    try {
+      return { data: parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY)), saved: true };
+    } catch {
+      return { data: parseProgress(null), saved: false };
+    }
+  });
+  const [progress, setProgress] = useState<CourseProgress>(initial.data);
+  const [saved, setSaved] = useState(initial.saved);
   const lesson = route && route !== "free-sail" && route !== "race-lab"
     ? LESSON_BY_ID.get(route) ?? null
     : null;
@@ -73,25 +79,32 @@ export default function App() {
     confidence: Confidence,
     diagnosis?: string,
   ) => {
-    setProgress((current) => {
-      const next = recordAttempt(current, lessonId, score, confidence, diagnosis);
+    const next = recordAttempt(progress, lessonId, score, confidence, diagnosis);
+    setProgress(next);
+    try {
       window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
+      setSaved(true);
+    } catch {
+      setSaved(false);
+    }
+  }, [progress]);
 
   return (
     <>
-      <a className="skip-link" href="#main-content">本文へ移動</a>
-      <main id="main-content" className="app">
+      <a className="skip-link" href="#main-content" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById("main-content")?.focus();
+      }}>本文へ移動</a>
+      <main id="main-content" tabIndex={-1} className="app">
         <header className="site-header">
           <div className="brand-lockup">
+            <a className="dit-lab" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer" aria-label="DIT-Lab（新しいタブで開く）">
+              <img src={`${import.meta.env.BASE_URL}dit-lab.png`} alt="" />
+            </a>
             <button type="button" className="brand" onClick={openCourse}>
-              <span className="brand__signal" aria-hidden="true" />
               <strong>SHIFT</strong>
-              <small>420 TACTICS</small>
+              <small>420 セーリング戦術練習</small>
             </button>
-            <span className="header-credit">Created by Dit-Lab.</span>
           </div>
           {lesson || isFreeSimulation || isRaceSimulation ? (
             <div className="header-lesson-tools">
@@ -101,16 +114,12 @@ export default function App() {
                 <strong>{isRaceSimulation ? "RACE" : isFreeSimulation ? "SHIFT" : lesson?.number.toString().padStart(2, "0")}</strong>
               </div>
             </div>
-          ) : (
-            <div className="lesson-number lesson-number--course">
-              <span>COURSE</span>
-              <strong>05</strong>
-            </div>
-          )}
+          ) : null}
         </header>
 
         {!lesson && !isFreeSimulation && !isRaceSimulation ? (
           <CourseHome
+            saved={saved}
             progress={progress}
             onOpenLesson={openLesson}
             onOpenFreeSimulation={openFreeSimulation}

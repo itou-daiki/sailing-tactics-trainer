@@ -173,12 +173,21 @@ const getIsCleanAir = (user: BoatState, fleet: FleetBoatState[]) => !fleet.some(
 const getIsLiftedTack = (tack: Tack, windAngle: number) =>
   (windAngle >= 0 && tack === "starboard") || (windAngle < 0 && tack === "port");
 
-const normalizeActions = (actions: RaceAction[]) => actions
-  .filter((action) => Number.isFinite(action.time)
-    && action.time >= RACE_FIRST_FRAME_TIME
-    && action.time <= RACE_LAST_FRAME_TIME)
-  .map((action) => ({ ...action, time: Math.round(action.time) }))
-  .sort((a, b) => a.time - b.time);
+const normalizeActions = (actions: RaceAction[]) => {
+  const seen = new Set<string>();
+  return actions
+    .filter((action) => Number.isFinite(action.time)
+      && action.time >= RACE_FIRST_FRAME_TIME
+      && action.time <= RACE_LAST_FRAME_TIME)
+    .map((action) => ({ ...action, time: Math.round(action.time) }))
+    .filter(({ time, type }) => {
+      const key = `${time}:${type}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.time - b.time);
+};
 
 export function runRaceScenario(
   config: RaceScenarioConfig,
@@ -243,7 +252,7 @@ export function runRaceScenario(
       if (action.type === "bear-away") bearAwayUntil = time + 3;
       if (action.type === "return" && time >= 0) returningToStart = true;
       if (action.type === "tack") {
-        user.tack = user.tack === "starboard" ? "port" : "starboard";
+        user = { ...user, tack: user.tack === "starboard" ? "port" : "starboard" };
         lastUserTackTime = time;
       }
     }
@@ -253,7 +262,7 @@ export function runRaceScenario(
       const atLeftLayline = user.x <= 17 && user.tack === "starboard";
       const atRightLayline = user.x >= 83 && user.tack === "port";
       if (atLeftLayline || atRightLayline) {
-        user.tack = user.tack === "starboard" ? "port" : "starboard";
+        user = { ...user, tack: user.tack === "starboard" ? "port" : "starboard" };
         lastUserTackTime = time;
         events.push({ time, kind: "action", label: "レイラインで自動タック" });
       }

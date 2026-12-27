@@ -347,7 +347,7 @@ function DrillIndex({
           <div className="section-kicker">COACH DRILLS / すぐ試す海面</div>
           <h3 id="free-drills-heading">練習したい場面を選ぶ</h3>
         </div>
-        <span>4 DRILLS</span>
+        <span>{FREE_DRILL_PRESETS.length} 場面</span>
       </div>
       <ol className="free-drill-index">
         {FREE_DRILL_PRESETS.map((preset, index) => {
@@ -1160,7 +1160,9 @@ function ManeuverReasonPrompt({
   time,
   maneuverLabel,
   onChoose,
+  onCancel,
 }: {
+  onCancel: () => void;
   time: number;
   maneuverLabel: string;
   onChoose: (reason: ManeuverReason) => void;
@@ -1180,6 +1182,7 @@ function ManeuverReasonPrompt({
           </button>
         ))}
       </div>
+      <button className="text-action" type="button" onClick={onCancel}>操作を取り消す</button>
     </section>
   );
 }
@@ -1339,7 +1342,11 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [reasonPromptTime, setReasonPromptTime] = useState<number | null>(null);
   const [resumeAfterReason, setResumeAfterReason] = useState(false);
   const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(readPracticeHistory);
-  const activeRunId = useRef(0);
+  const [runId, setRunId] = useState(0);
+  const courseRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase !== "setup") courseRef.current?.scrollIntoView({ block: "start" });
+  }, [phase, runId]);
   const recordedRunId = useRef<number | null>(null);
   const replay = useMemo(
     () => runFreeScenario(activeConfig, userManeuverTimes),
@@ -1396,7 +1403,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     }
     const timer = window.setTimeout(() => setTime((current) => current + 1), 720 / liveSpeed);
     return () => window.clearTimeout(timer);
-  }, [isPaused, liveSpeed, phase, replay.endTime, time]);
+  }, [isPaused, liveSpeed, phase, replay.endTime, time, runId]);
 
   useEffect(() => {
     if (phase !== "replay" || !isReplayPlaying) return;
@@ -1412,8 +1419,8 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   }, [isReplayPlaying, phase, replay.endTime, replaySpeed, time]);
 
   useEffect(() => {
-    if (phase !== "replay" || recordedRunId.current === activeRunId.current) return;
-    recordedRunId.current = activeRunId.current;
+    if (phase !== "replay" || recordedRunId.current === runId) return;
+    recordedRunId.current = runId;
     const attempt = createPracticeAttempt(activeConfig, maneuverReviews, replay);
     const nextHistory = recordPracticeAttempt(practiceHistory, attempt);
     setPracticeHistory(nextHistory);
@@ -1425,10 +1432,10 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     } catch {
       // The in-memory history still supports the next practice decision.
     }
-  }, [activeConfig, maneuverReviews, phase, practiceHistory, replay]);
+  }, [activeConfig, maneuverReviews, phase, practiceHistory, replay, runId]);
 
   const start = (config = draftConfig, plannedTime = draftPlannedTime) => {
-    activeRunId.current += 1;
+    setRunId((id) => id + 1);
     recordedRunId.current = null;
     setActiveConfig({ ...config });
     setActivePlannedTime(plannedTime);
@@ -1436,6 +1443,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     setUserManeuverTimes([]);
     setManeuverReasonCalls([]);
     setReasonPromptTime(null);
+    setResumeAfterReason(false);
     setIsPaused(false);
     setIsReplayPlaying(false);
     setPhase("playing");
@@ -1465,6 +1473,10 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     setDraftConfig(activeConfig);
     setDraftPlannedTime(activePlannedTime);
     setTime(0);
+    setUserManeuverTimes([]);
+    setManeuverReasonCalls([]);
+    setResumeAfterReason(false);
+    setIsPaused(false);
     setReasonPromptTime(null);
     setIsReplayPlaying(false);
     setPhase("setup");
@@ -1480,14 +1492,12 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     setDraftConfig(nextConfig);
     setDraftPlannedTime(nextPlannedTime);
     start(nextConfig, nextPlannedTime);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const startShiftTimingPractice = (plannedTime: number) => {
     setDraftConfig(activeConfig);
     setDraftPlannedTime(plannedTime);
     start(activeConfig, plannedTime);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const displayConfig = phase === "setup" ? draftConfig : activeConfig;
@@ -1547,15 +1557,15 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
       <section className="lesson-heading free-heading">
         <div>
           <div className="section-kicker">SHIFT LAB / TACK &amp; GYBE POINT</div>
-          <h1>風の振れに合わせて、<br />タック／ジャイブする。</h1>
+          <h1>タックとジャイブのタイミング</h1>
         </div>
-        <p>右、左、また右へ。何度も振れる海面で、待つか返すかを繰り返し判断します。リプレイでは、すべてのタック／ジャイブポイントを個別に比べます。</p>
+        <p>操作ボタンを押すと時計が止まります。風・相手・マークのどれを見たか選ぶと、その時刻に艇を返します。</p>
       </section>
 
       <FreeWindStrip config={displayConfig} time={displayTime} windAngles={windAngles} />
 
       <div className="free-workspace">
-        <div className="free-workspace__course">
+        <div className="free-workspace__course" ref={courseRef}>
           {phase !== "setup" ? (
             <ShiftDecisionBar config={displayConfig} time={displayTime} tack={currentFrame.user.tack} />
           ) : null}
@@ -1577,11 +1587,16 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                   time={reasonPromptTime}
                   maneuverLabel={maneuverLabel}
                   onChoose={maneuverWithReason}
+                  onCancel={() => {
+                    setReasonPromptTime(null);
+                    setIsPaused(!resumeAfterReason);
+                    setResumeAfterReason(false);
+                  }}
                 />
               ) : null}
               <div className="play-clock">
                 <strong>{time}</strong><span>秒</span>
-                <p>{reasonPromptTime !== null ? "時計を止めました。根拠を選ぶと同じ時刻から再開します。" : isPaused ? `停止中。${currentExplanation}` : currentExplanation}</p>
+                <p>{reasonPromptTime !== null ? (resumeAfterReason ? "根拠を選ぶと同じ時刻から再開します。" : "根拠を選んだ後、「再開」を押してください。") : isPaused ? `停止中。${currentExplanation}` : currentExplanation}</p>
               </div>
               <button type="button" className="pause-action" onClick={() => setIsPaused((current) => !current)} disabled={reasonPromptTime !== null}>
                 {isPaused ? "再開" : "一時停止"}
@@ -1644,6 +1659,9 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
 
           {phase === "replay" ? (
             <section className="free-replay" aria-labelledby="free-replay-heading">
+              <button type="button" className="secondary-action free-reset-action" onClick={() => start(activeConfig, activePlannedTime)}>
+                同じ条件で最初から
+              </button>
               <div className="section-kicker">COMPARE / 操作なしと比べる</div>
               <h2 id="free-replay-heading">操作の結果を確認する</h2>
               <div className={`free-mark-result free-mark-result--${replay.markResult}`}>

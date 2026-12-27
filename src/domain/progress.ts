@@ -35,8 +35,9 @@ export function parseProgress(raw: string | null): CourseProgress {
       const record = value as Partial<LessonProgress>;
       if (
         typeof record.attempts !== "number" ||
-        typeof record.bestScore !== "number" ||
-        typeof record.lastScore !== "number" ||
+        !Number.isSafeInteger(record.attempts) || record.attempts <= 0 ||
+        typeof record.bestScore !== "number" || !(record.bestScore >= 0 && record.bestScore <= 100) ||
+        typeof record.lastScore !== "number" || !(record.lastScore >= 0 && record.lastScore <= record.bestScore) ||
         !["sure", "thinking", "guessing"].includes(record.confidence ?? "") ||
         typeof record.completedAt !== "string"
       ) continue;

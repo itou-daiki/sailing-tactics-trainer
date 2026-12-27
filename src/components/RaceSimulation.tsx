@@ -372,6 +372,25 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
     return () => window.clearInterval(timer);
   }, [lastTime, level, paused, phase, replay.frames, speed]);
 
+  const workspace = useRef<HTMLDivElement>(null);
+  const [runId, setRunId] = useState(0);
+  useEffect(() => {
+    if (phase === "running") workspace.current?.scrollIntoView({ block: "start" });
+  }, [phase, runId]);
+
+  const restartRace = () => {
+    setRunId((id) => id + 1);
+    setActions([]);
+    setTime(-60);
+    timeRef.current = -60;
+    setPaused(false);
+    setSpeed(4);
+    coachStopsSeenRef.current.clear();
+    setActiveCoachStop(null);
+    setReflection(null);
+    setPhase("running");
+  };
+
   if (phase === "setup") {
     return (
       <div className="race-mode">
@@ -385,18 +404,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
               ? { ...DEFAULT_RACE_CONFIG, fleetSize: 4 }
               : { ...DEFAULT_RACE_CONFIG, fleetSize: 8 });
           }}
-          onStart={() => {
-            setActions([]);
-            setTime(-60);
-            timeRef.current = -60;
-            setPaused(false);
-            setSpeed(4);
-            coachStopsSeenRef.current.clear();
-            setActiveCoachStop(null);
-            setReflection(null);
-            setPhase("running");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
+          onStart={restartRace}
         />
       </div>
     );
@@ -419,7 +427,9 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
   );
 
   const recordAction = (type: RaceActionType) => {
-    setActions((current) => [...current, { time, type }]);
+    setActions((current) => current.some((action) => action.time === time && action.type === type)
+      ? current
+      : [...current, { time, type }]);
   };
 
   return (
@@ -432,7 +442,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
         <SignalBoard time={time} />
       </section>
 
-      <div className="race-workspace">
+      <div className="race-workspace" ref={workspace}>
         <RaceCourseBoard config={config} frame={frame} replay={replay} />
 
         <aside className="race-console" aria-label={phase === "running" ? "実戦操作" : "レース振り返り"}>
@@ -486,13 +496,17 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
                   ))}
                 </div>
               </div>
-              <button type="button" className="text-action" onClick={() => setPhase("setup")}>中止して条件を変える</button>
+              <button type="button" className="secondary-action" onClick={restartRace}>同じ条件で最初から</button>
+              <button type="button" className="text-action" onClick={() => {
+                setPhase("setup");
+                window.scrollTo({ top: 0 });
+              }}>中止して条件を変える</button>
             </>
           ) : (
             <>
               <label className="race-replay-range">
                 <span>時刻を戻して、判断の直前を見る</span>
-                <input type="range" min={firstTime} max={lastTime} value={time} onChange={(event) => setTime(Number(event.target.value))} />
+                <input type="range" aria-label="レースのリプレイ時刻" min={firstTime} max={lastTime} value={time} onChange={(event) => setTime(Number(event.target.value))} />
               </label>
               <div className="race-replay-events" aria-label="重要な出来事">
                 {replay.events.filter((event) => event.time >= firstTime).map((event, index) => (
@@ -575,16 +589,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
             </ol>
           </div>
           <div className="race-end-actions">
-            <button type="button" onClick={() => {
-              setActions([]);
-              setTime(-60);
-              timeRef.current = -60;
-              setPaused(false);
-              coachStopsSeenRef.current.clear();
-              setActiveCoachStop(null);
-              setReflection(null);
-              setPhase("running");
-            }}>{reflection ? `${learningFeedback.label}をもう一度` : "同じ海面でもう一度"}</button>
+            <button type="button" onClick={restartRace}>{reflection ? `${learningFeedback.label}をもう一度` : "同じ海面でもう一度"}</button>
             <button type="button" onClick={() => {
               setReflection(null);
               setPhase("setup");

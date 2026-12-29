@@ -135,14 +135,14 @@ export const LESSONS: LessonDefinition[] = [
     kind: "concept",
     diagram: "return",
     eyebrow: "WIND RETURN / 振れ戻り",
-    title: "風が戻ると、\n暫定ゲインは小さくなる。",
+    title: "風が戻ると、\n2艇の差はどうなる？",
     shortTitle: "風が戻るとゲインはどうなる？",
     summary: "横に離れたまま風が戻ると、暫定ゲインがどう変わるかを読みます。",
     objective: "現在の暫定ゲインと、クロス後に確定した前後差を区別する",
     duration: "約2分",
     vocabulary: "振れ戻り・レバレッジ",
     question: {
-      situation: "右振れで自艇が3艇身ゲインしましたが、相手とはまだ横に14艇身離れています。",
+      situation: "右10°の振れで右艇が約2.1艇身前に出ました。2艇の左右の間隔は12艇身のままです。",
       prompt: "風が平均風向へ戻り始めると、起きやすいことは？",
       options: [
         {
@@ -160,7 +160,7 @@ export const LESSONS: LessonDefinition[] = [
         },
         {
           id: "unchanged",
-          label: "3艇身のまま変わらない",
+          label: "約2.1艇身のまま変わらない",
           isCorrect: false,
           feedback: "クロスして位置関係へ変えていない差は、風向が戻ると変化します。",
           diagnosis: "gain-is-permanent",
@@ -215,14 +215,14 @@ export const LESSONS: LessonDefinition[] = [
     kind: "concept",
     diagram: "downwind",
     eyebrow: "DOWNWIND / ジャイブ判断",
-    title: "下りでは、\nラダーラングが逆になる。",
+    title: "下りでは、\nどちらが前になる？",
     shortTitle: "下りの振れとジャイブ",
     summary: "アップウインドの感覚をそのまま使わず、下りの相対ゲインを読みます。",
     objective: "ダウンウインドではシフトによる左右のゲインが逆になると理解する",
     duration: "約2分",
     vocabulary: "ジャイブ・ダウンウインド",
     question: {
-      situation: "2艇がランニングで左右に離れています。風が右へ振れました。",
+      situation: "同じ高さを下る2艇が左右に12艇身離れています。風が右へ10°振れました。",
       prompt: "アップウインドとは逆に、ゲインするのはどちら？",
       options: [
         {
@@ -266,12 +266,11 @@ export function evaluateAnswer(
     return {
       correct: true,
       score,
-      headline: confidence === "sure" ? "正解です。理由も説明できています" : "正解です。理由を確認してください",
+      headline: confidence === "sure" ? "正解です。何を見て選びましたか？" : "正解です。理由を確認してください",
       feedback: option.feedback,
       nextInstruction:
-        confidence === "sure"
-          ? "図の基準線を動かして確かめたら、次のレッスンへ進めます。"
-          : "正解でも自信が低いときは、図とキーワードを確認してから次へ進みましょう。",
+        lesson.diagram === "cover" ? "追う側なら、横の距離をどう変えますか？"
+          : "図の風向を動かし、差がなくなる角度を探しましょう。",
       showScaffold: confidence !== "sure",
     };
   }
@@ -279,9 +278,9 @@ export function evaluateAnswer(
   return {
     correct: false,
     score: confidence === "sure" ? 28 : confidence === "thinking" ? 40 : 52,
-    headline: confidence === "sure" ? "思い込みを修正しましょう" : "基準線を使って考え直してください",
+    headline: confidence === "sure" ? "思い込みがないか確認しよう" : "図を使って考え直そう",
     feedback: option.feedback,
-    nextInstruction: `「${lesson.keyIdea}」を図で確認し、同じ問いにもう一度答えてみましょう。`,
+    nextInstruction: "図を確かめたら、もう一度答えてみましょう。",
     diagnosis: option.diagnosis,
     showScaffold: true,
   };

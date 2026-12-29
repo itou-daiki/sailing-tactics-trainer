@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { layoutCourse } from "./courseLayout";
+import { layoutCourse, placeFleet } from "./courseLayout";
 import { DEFAULT_FREE_CONFIG, runFreeScenario } from "./freeSimulation";
 import { DOWNWIND_MARK, UPWIND_MARK } from "./simulation";
 
@@ -31,6 +31,22 @@ it("近接、マーク到達、コース外への通過でも、両艇・マー�
       const origin = project({ x: 0, y: 0 });
       const diagonal = project({ x: 10, y: 10 });
       expect(diagonal.x - origin.x).toBeCloseTo(origin.y - diagonal.y);
+    }
+  }
+});
+
+
+it("マークの近くで8艇が重なってもマークと各艇を隠さず、実位置は変えない", () => {
+  const mark = { x: 50, y: 13 };
+  for (const spot of [mark, { x: 50, y: 120 }, { x: 17, y: 134 }]) {
+    const icons = placeFleet(Array.from({ length: 8 }, () => spot), mark);
+    for (const [i, icon] of icons.entries()) {
+      expect(icon.anchor).toEqual(spot);
+      expect(icon.x).toBeGreaterThanOrEqual(3.5);
+      expect(icon.y).toBeLessThanOrEqual(134.5);
+      for (const other of [...icons.slice(0, i), mark]) {
+        expect(Math.hypot(icon.x - other.x, icon.y - other.y)).toBeGreaterThanOrEqual(7);
+      }
     }
   }
 });

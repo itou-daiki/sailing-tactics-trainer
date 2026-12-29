@@ -55,3 +55,24 @@ export function layoutCourse(visible: Point[], mark: Point, boat: Point, rival: 
     opponent: { ...b, label: place(b.icon, -side, 29, 15, true) },
   };
 }
+
+// RACE LAB uses a 100 × 138 chart. Preserve the exact positions for the
+// tracks and leader dots. Place the user's symbol first, then nearby boats.
+export function placeFleet(points: Point[], mark: Point) {
+  const occupied = [mark];
+  return points.map(anchor => {
+    const side = anchor.x < mark.x ? -1 : 1;
+    for (let radius = 0; radius <= 140; radius += 3.6) {
+      for (const [dx, dy] of [[side, 0], [-side, 0], [0, 1], [0, -1],
+        [side, 1], [side, -1], [-side, 1], [-side, -1]]) {
+        const x = anchor.x + radius * dx;
+        const y = anchor.y + radius * dy;
+        if (x < 3.5 || x > 96.5 || y < 3.5 || y > 134.5) continue;
+        if (occupied.some(point => Math.hypot(x - point.x, y - point.y) < 7)) continue;
+        occupied.push({ x, y });
+        return { x, y, anchor };
+      }
+    }
+    return { ...anchor, anchor };
+  });
+}

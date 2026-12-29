@@ -152,7 +152,7 @@ function getDecisionFeedback(tackTime: number | null): DecisionFeedback {
   if (tackTime === null) {
     return {
       rating: "タックしなかった",
-      summary: "右振れで得た有利を、相手の前を通る位置関係にできませんでした。",
+      summary: "判断区間ではポートを維持。風が戻る28秒の差をコーチ例と比べましょう。",
       nextTry: "ヘダーを確認したら、風が戻る前に相手の前を通れる時刻でタックしましょう。",
       score: 24,
     };
@@ -162,7 +162,7 @@ function getDecisionFeedback(tackTime: number | null): DecisionFeedback {
   if (Math.abs(difference) <= 2) {
     return {
       rating: "よい判断",
-      summary: "右振れを利用し、相手より先にタックしてクロスを狙えました。",
+      summary: "コーチ例の前後2秒以内です。返す直前の風と、減速後の相手の位置を比べましょう。",
       nextTry: "次は、振れの大きさと横の距離からゲインを予想してみましょう。",
       score: Math.max(84, 100 - Math.abs(difference) * 7),
     };
@@ -171,7 +171,7 @@ function getDecisionFeedback(tackTime: number | null): DecisionFeedback {
   if (difference < 0) {
     return {
       rating: "少し早い",
-      summary: "風の兆候が十分に見える前のタックでした。結果がよくても、同じ判断を繰り返せる根拠がありません。",
+      summary: "コーチ例より先に返しました。どれだけ振れたときに、何を見て決めましたか？",
       nextTry: "風向計と相手の角度から右振れを確認してから、クロスを狙いましょう。",
       score: Math.max(35, 82 - Math.abs(difference) * 7),
     };
@@ -179,13 +179,15 @@ function getDecisionFeedback(tackTime: number | null): DecisionFeedback {
 
   return {
     rating: "少し遅い",
-    summary: "右振れは読めましたが、相手をクロスできる時間を逃しました。",
+    summary: "コーチ例より長く待ちました。待つ間に風と相手の位置はどう変わりましたか？",
     nextTry: "相手の前をクロスできるうちにタックし、暫定ゲインを確定させましょう。",
     score: Math.max(30, 82 - Math.abs(difference) * 7),
   };
 }
 
-export function runScenario(userTackTime: number | null): ScenarioReplay {
+export function runScenario(requested: number | null): ScenarioReplay {
+  const userTackTime = requested !== null && Number.isInteger(requested)
+    && requested >= 0 && requested < FINAL_APPROACH_START ? requested : null;
   let userPosition: Point = { x: 340, y: 105 };
   let opponentPosition: Point = { x: 220, y: 105 };
   let userManeuverLoss = 0;
@@ -207,8 +209,8 @@ export function runScenario(userTackTime: number | null): ScenarioReplay {
     const opponentTack = isFinalApproach
       ? opponentFinalTack
       : getTack(time, OPPONENT_TACK_TIME);
-    const userSpeed = isFinalApproach ? baseSpeed : getSpeed(time, userTackTime);
-    const opponentSpeed = isFinalApproach ? baseSpeed : getSpeed(time, OPPONENT_TACK_TIME);
+    const userSpeed = getSpeed(time, userTackTime);
+    const opponentSpeed = getSpeed(time, OPPONENT_TACK_TIME);
     const userHeading = getHeading(userTack, windAngle);
     const opponentHeading = getHeading(opponentTack, windAngle);
 
@@ -245,7 +247,6 @@ export function runScenario(userTackTime: number | null): ScenarioReplay {
   const events: ScenarioEvent[] = [
     { time: 4, kind: "shift", label: "右振れが始まる" },
     { time: 10, kind: "peak", label: "右振れ 最大10°" },
-    { time: 20, kind: "cross-window", label: "クロスできる目安" },
     { time: OPPONENT_TACK_TIME, kind: "opponent-tack", label: "相手がタック" },
     { time: 16, kind: "return", label: "風が戻り始める" },
     { time: 28, kind: "mean", label: "平均風向へ戻る" },
@@ -254,6 +255,9 @@ export function runScenario(userTackTime: number | null): ScenarioReplay {
   if (userTackTime !== null) {
     events.push({ time: userTackTime, kind: "user-tack", label: "あなたがタック" });
   }
+
+  const crossing = frames.find(f => f.time < FINAL_APPROACH_START && f.user.x <= f.opponent.x);
+  if (crossing) events.push({ time: crossing.time, kind: "cross-window", label: "左右が入れ替わる" });
 
   const arrivalTime = frames[frames.length - 1].time;
   events.push({ time: FINAL_APPROACH_START, kind: "mean", label: "最終レグへ" });

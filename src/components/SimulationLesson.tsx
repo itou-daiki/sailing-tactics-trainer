@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { CourseBoard } from "./CourseBoard";
+import { usePauseOnLeave } from "./usePauseOnLeave";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CourseBoard, type CourseComparison } from "./CourseBoard";
 import { DiagnosticQuestion, type DiagnosticResponse } from "./DiagnosticQuestion";
 import { ReplayPanel } from "./ReplayPanel";
 import { WindStrip } from "./WindStrip";
 import {
   COACH_TACK_TIME,
+  FINAL_APPROACH_START,
+  BOAT_LENGTH_PX,
   runScenario,
   type ScenarioReplay,
 } from "../domain/simulation";
@@ -18,11 +21,12 @@ import {
 type Phase = "predict" | "playing" | "replay";
 
 const getPlayPrompt = (time: number, hasTacked: boolean) => {
-  if (time >= 34) return "判断区間は終了。最終レグを走り、風上マークまで航跡をつなぎます。";
-  if (hasTacked) return "タック完了。風が戻るまで、相手との差を見てください。";
-  if (time < 4) return "まずは横の距離と、相手の位置を確認。";
+  if (time >= FINAL_APPROACH_START) return "判断区間は終了。最終レグを走り、風上マークまで航跡をつなぎます。";
+  if (time >= 28) return "風は平均に戻りました。相手との差を確認。";
+  if (hasTacked) return "タック後の減速と相手の位置を確認。";
+  if (time <= 4) return "まずは横の距離と、相手の位置を確認。";
   if (time < 10) return "右へ振れています。タックする？ もう少し見る？";
-  if (time <= 16) return "右振れは最大付近。クロスできる時間は残っている？";
+  if (time <= 16) return "右10°。相手の前を通れそう？";
   return "風が戻り始めました。暫定ゲインはどうなる？";
 };
 
@@ -43,7 +47,7 @@ function ResultSummary({
 }) {
   const [shareLabel, setShareLabel] = useState("結果を共有");
   const [manualResult, setManualResult] = useState("");
-  const finalGain = replay.finalRelativeGain;
+  const meanGain = replay.frames[28].relativeGain / BOAT_LENGTH_PX;
   const recommendedId: LessonId = prediction.evaluation.diagnosis
     ? "ladder-rungs"
     : replay.decision.score < 70
@@ -56,7 +60,7 @@ function ResultSummary({
     const timing = replay.userTackTime === null ? "なし" : replay.userTackTime + "秒";
     const shareData = {
       title: "SHIFT｜420 TACTICS",
-      text: `420戦術トレーニング「右振れ後のタック」判断スコア ${overallScore}/100\n自分のタック ${timing} ／ コーチ例 ${COACH_TACK_TIME}秒\n風が戻った後の差 ${finalGain.toFixed(1)}艇身`,
+      text: `420戦術トレーニング「右振れ後のタック」予想と例への近さ（教材） ${overallScore}/100\n自分のタック ${timing} ／ コーチ例 ${COACH_TACK_TIME}秒\n28秒の相手差 ${meanGain.toFixed(1)}艇身`,
       url: window.location.href,
     };
     try {
@@ -80,13 +84,16 @@ function ResultSummary({
   return (
     <section className="result-summary" aria-labelledby="result-heading">
       <div className="result-stamp">
-        <span>総合判断</span>
+        <span>教材の目安</span>
         <strong>{overallScore}</strong>
         <small>/ 100</small>
       </div>
       <div className="result-copy">
         <div className="section-kicker">COACH CHECK / 判断と結果を分ける</div>
-        <h2 id="result-heading">{replay.decision.rating}</h2>
+        <h2 id="result-heading">{replay.userTackTime === null ? "タックなし"
+          : replay.userTackTime === COACH_TACK_TIME ? "コーチ例と同じ時刻"
+          : `コーチ例より${Math.abs(replay.userTackTime - COACH_TACK_TIME)}秒${replay.userTackTime < COACH_TACK_TIME ? "早い" : "遅い"}`}</h2>
+        <small>点数は予想25%と例への近さ75%。実艇での最適時刻は海面によって変わります。</small>
         <p>{replay.decision.summary}</p>
       </div>
 
@@ -107,12 +114,12 @@ function ResultSummary({
         </div>
         <div>
           <dt>タック中のロス</dt>
-          <dd>−{replay.userManeuverLoss.toFixed(1)}艇身</dd>
+          <dd>{replay.userManeuverLoss.toFixed(1)}艇身</dd>
         </div>
         <div>
-          <dt>風が戻った後の差</dt>
-          <dd className={finalGain >= 0 ? "gain-positive" : "gain-negative"}>
-            {finalGain >= 0 ? "+" : ""}{finalGain.toFixed(1)}艇身
+          <dt>28秒・風が戻った時の相手差</dt>
+          <dd className={meanGain >= 0 ? "gain-positive" : "gain-negative"}>
+            {meanGain >= 0 ? "+" : ""}{meanGain.toFixed(1)}艇身
           </dd>
         </div>
         <div>
@@ -140,10 +147,9 @@ function ResultSummary({
           onFocus={event => event.currentTarget.select()} />
       </label>}
       <div className="result-actions">
-        {recommendedId === "shift-cross" ? (
-          <button type="button" className="primary-action" onClick={onRetry}>同じ海面でもう一度</button>
-        ) : (
-          <button type="button" className="primary-action" onClick={() => onOpenLesson(recommendedId)}>
+        <button type="button" className="primary-action" onClick={onRetry}>同じ海面でもう一度</button>
+        {recommendedId !== "shift-cross" && (
+          <button type="button" className="secondary-action" onClick={() => onOpenLesson(recommendedId)}>
             おすすめのレッスンを始める <span aria-hidden="true">→</span>
           </button>
         )}
@@ -166,6 +172,9 @@ export function SimulationLesson({
   onBack: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>("predict");
+  usePauseOnLeave(useCallback(() => {
+    setIsPaused(true);
+  }, []));
   const [time, setTime] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [userTackTime, setUserTackTime] = useState<number | null>(null);
@@ -185,7 +194,7 @@ export function SimulationLesson({
       setPhase("replay");
       return;
     }
-    const timer = window.setTimeout(() => setTime((current) => current + 1), 720);
+    const timer = window.setTimeout(() => setTime((current) => current + 1), 1000);
     return () => window.clearTimeout(timer);
   }, [phase, time, isPaused, replay.endTime]);
 
@@ -219,13 +228,27 @@ export function SimulationLesson({
     setPhase("predict");
   };
 
+  const instrument = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase === "predict") window.scrollTo({ top: 0 });
+    else instrument.current?.scrollIntoView({ block: "start" });
+  }, [phase]);
+  const automatic = time >= FINAL_APPROACH_START;
   const tack = () => {
-    if (didChooseTack) return;
+    if (didChooseTack || automatic) return;
     setUserTackTime(time);
     setDidChooseTack(true);
   };
 
-  const currentFrame = replay.frames[time];
+  const beforeTack = phase === "replay" && time === userTackTime;
+  useEffect(() => {
+    if (beforeTack) instrument.current?.scrollIntoView({ block: "start" });
+  }, [beforeTack]);
+  const currentFrame = (beforeTack ? noTackReplay : replay).frames[time];
+  const comparisons: CourseComparison[] = [
+    { replay: coachReplay, variant: "coach", label: "コーチ例" },
+    { replay: noTackReplay, variant: "no-tack", label: "タックなし" },
+  ];
 
   return (
     <div className={`simulation-lesson simulation-lesson--${phase}`}>
@@ -237,17 +260,15 @@ export function SimulationLesson({
         <p>{lesson.summary}</p>
       </section>
 
-      <WindStrip time={time} duration={replay.endTime} />
+      <div ref={instrument}><WindStrip time={time} /></div>
 
       <div className="workspace">
         <div className="workspace__course">
           <CourseBoard
             frame={currentFrame}
             replay={replay}
-            comparisons={phase === "replay" ? [
-              { replay: coachReplay, variant: "coach", label: "コーチ例" },
-              { replay: noTackReplay, variant: "no-tack", label: "タックなし" },
-            ] : []}
+            comparisons={phase === "replay" && !beforeTack
+              ? comparisons.filter(option => time < option.replay.frames.length) : []}
           />
 
           {phase === "playing" ? (
@@ -259,9 +280,9 @@ export function SimulationLesson({
               <button type="button" className="pause-action" onClick={() => setIsPaused((current) => !current)}>
                 {isPaused ? "再開" : "一時停止"}
               </button>
-              <button type="button" className="tack-action" onClick={tack} disabled={didChooseTack}>
-                <span>{didChooseTack ? "タック済み" : "今、タック"}</span>
-                <small>{didChooseTack ? `${userTackTime}秒で実行` : "TACK NOW"}</small>
+              <button type="button" className="tack-action" onClick={tack} disabled={didChooseTack || automatic}>
+                <span>{automatic ? "自動操船中" : didChooseTack ? "タック済み" : "今、タック"}</span>
+                <small>{didChooseTack ? `${userTackTime}秒で実行` : automatic ? "判断区間終了" : "33秒まで"}</small>
               </button>
             </div>
           ) : null}
@@ -300,11 +321,11 @@ export function SimulationLesson({
             </section>
           ) : null}
 
-          {phase === "replay" ? <ReplayPanel replay={replay} time={time} onTimeChange={setTime} /> : null}
+          {phase === "replay" ? <ReplayPanel replay={replay} coach={coachReplay} hold={noTackReplay} time={time} onTimeChange={setTime} /> : null}
         </aside>
       </div>
 
-      {phase === "replay" && prediction ? (
+      {phase === "replay" && !beforeTack && prediction ? (
         <ResultSummary
           replay={replay}
           prediction={prediction}

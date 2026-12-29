@@ -73,13 +73,40 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
+  useEffect(() => {
+    // Another tab can finish a lesson while this one is suspended.
+    const refresh = () => {
+      if (!saved) return;
+      try {
+        setProgress(parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY)));
+      } catch {
+        setSaved(false);
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PROGRESS_STORAGE_KEY || event.key === null) refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [saved]);
+
   const saveAttempt = useCallback((
     lessonId: LessonId,
     score: number,
     confidence: Confidence,
     diagnosis?: string,
   ) => {
-    const next = recordAttempt(progress, lessonId, score, confidence, diagnosis);
+    let latest = progress;
+    try {
+      if (saved) latest = parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY));
+    } catch {
+      setSaved(false);
+    }
+    const next = recordAttempt(latest, lessonId, score, confidence, diagnosis);
     setProgress(next);
     try {
       window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(next));
@@ -87,7 +114,7 @@ export default function App() {
     } catch {
       setSaved(false);
     }
-  }, [progress]);
+  }, [progress, saved]);
 
   return (
     <>

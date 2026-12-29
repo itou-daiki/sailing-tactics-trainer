@@ -722,7 +722,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .race-board__chart { display: block; width: 100%; min-height: 520px; max-height: 76vh; }
 .race-water { fill: var(--sea); }
 .race-grid path { stroke: rgba(14, 110, 138, .13); stroke-width: .25; }
-.race-gust path { fill: rgba(242, 201, 76, .32); stroke: #8a6900; stroke-width: .45; stroke-dasharray: 2 1; }
+.race-gust rect { fill: rgba(242, 201, 76, .32); stroke: #8a6900; stroke-width: .45; stroke-dasharray: 2 1; }
 .race-gust text, .race-current text, .race-mark-zone text, .race-start-line text, .race-wind-arrow text { fill: var(--ink); font-size: 2.2px; font-weight: 800; letter-spacing: .05em; }
 .race-current line { stroke: var(--sea-deep); stroke-width: .55; opacity: .7; }
 .race-current marker path { fill: var(--sea-deep); }
@@ -1102,3 +1102,77 @@ h2.decision-caption { display: flex; gap: 2px 12px; flex-wrap: wrap; }
 .compare-picker select { appearance: none; padding-right: 24px; }
 .compare-picker { position: relative; }
 .compare-picker::after { content: "⌄"; position: absolute; right: 8px; font-size: 16px; pointer-events: none; }
+
+/* Keep the question, observation and controls within the same column. */
+.concept-diagram { min-height: 0; aspect-ratio: 500/390; }
+.concept-diagram text { font-size: 19px; paint-order: stroke; stroke: var(--sea); stroke-width: 4; }
+.concept-diagram .diagram-wind-label { font-size: 18px !important; }
+.concept-visual { align-self: start; }
+.concept-gain { grid-column: 1 / -1; color: var(--suite-title); font-size: 16px; }
+.wind-control input { min-height: 36px; margin: 0; }
+.workspace__lesson { min-width: 0; }
+.simulation-lesson .wind-strip__graph { padding-top: 24px; }
+.simulation-lesson .wind-strip__graph svg { height: 35px; }
+.simulation-lesson .wind-strip__status { font-size: 12px; }
+.simulation-lesson .course-map { height: min(52dvh, 530px); }
+.simulation-lesson .action-dock { position: static; }
+.simulation-lesson .course-legend { font-size: 12px; }
+.simulation-lesson .live-measures dd { white-space: normal; font-size: 14px; }
+.simulation-lesson .replay-panel .timeline-slider { min-height: 40px; margin: 4px 0; }
+.simulation-lesson .event-strip { flex-wrap: wrap; gap: 4px; }
+.simulation-lesson .event-chip { flex: 1 0 102px; font-size: 12px; }
+.lesson-comparison { margin: 0; font-size: 14px; }
+.lesson-comparison div { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--rule); padding-block: 7px; }
+.lesson-comparison dd { margin: 0; font-weight: 700; }
+.lesson-comparison + p { font-size: 13px; color: var(--graphite); line-height: 1.6; }
+.race-board__status { position: static; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: none; justify-content: space-between; padding: 6px; background: var(--suite-tint); border: 0; border-bottom: 1px solid var(--ink); }
+.race-board__status span { font-size: 12px; }
+.race-board { align-self: start; }
+.race-board__chart { height: min(68dvh, 685px); min-height: 0; }
+.race-leader { stroke: var(--ink); stroke-width: .45; fill: var(--ink); }
+.race-board__chart text { font-size: 3.9px; }
+.race-board__legend { gap: 4px 12px; padding: 6px; font-size: 12px; }
+.race-controls button:disabled { cursor: default; background: var(--rule); color: var(--ink); }
+.race-replay-events { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 215px; overflow: auto; padding: 5px; }
+.race-replay-events button { max-width: none; font-size: 12px; }
+.race-replay-range, .race-live-facts dt, .race-live-facts dd, .race-coach-stop p, .race-score-line small, .race-metrics small { font-size: 12px; }
+.race-reflection__options button, .race-reflection > p { font-size: 14px; }
+.race-debrief .race-score-line { margin-top: 14px; }
+@media (max-width: 759px) {
+  .simulation-lesson .action-dock { grid-template-columns: 1fr 1.35fr; padding: 7px 0; }
+  .simulation-lesson .play-clock { grid-column: 1 / -1; }
+  .simulation-lesson .course-map { height: min(43dvh, 86vw); }
+  .simulation-lesson .workspace__lesson { padding-block: 12px; }
+  .simulation-lesson .replay-panel h2 { font-size: 17px; margin: 4px 0; }
+  .simulation-lesson .timeline-readout { min-height: 0; padding-block: 6px; }
+  .simulation-lesson .timeline-readout strong { font-size: 17px; }
+  .simulation-lesson .timeline-readout span { font-size: 12px; }
+  .race-board__chart { height: min(39dvh, 370px); }
+  .race-console { padding-top: 4px; }
+  .race-console__clock { padding: 5px 0; }
+  .race-console__clock strong { font-size: 23px; }
+  .race-console__clock small { font-size: 13px; }
+  .race-console__clock span, .race-coach-stop > span { display: none; }
+  .race-coach-stop { margin: 3px 0; padding: 5px 8px; }
+  .race-coach-stop strong, .race-coach-stop p { margin: 0; line-height: 1.4; }
+  .race-live-call { font-size: 13px; line-height: 1.4; padding: 5px 0; min-height: 0; }
+  .race-controls { margin: 6px 0; }
+  .race-controls button { min-height: 47px; padding: 4px 8px; }
+  .race-controls button span { margin-top: 1px; font-size: 11px; }
+  .race-transport button { font-size: 13px; }
+  .race-replay-range { margin-block: 6px; gap: 0; }
+  .race-replay-events { max-height: 138px; }
+}
+.race-compare { color: var(--suite-title); background: var(--suite-tint); padding: 8px; font-size: 14px; font-weight: 700; line-height: 1.6; }
+.race-track--previous { stroke: #653398; stroke-dasharray: 2 1.5; stroke-width: 1.35; }
+.race-board__legend .legend-line--reference { border: 0; border-top: 2px dashed #653398; height: 2px; }
+@media (max-width: 460px) {
+  .free-practice-progress__current { grid-template-columns: 1fr 1fr; }
+  .free-practice-progress__current > div:first-child { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; padding-block: 6px; border-bottom: 1px solid var(--rule); }
+  .free-practice-progress__current > div:nth-child(2) { border-left: 0; }
+  .free-practice-progress__current strong { font-size: 16px; }
+  .lesson-index__heading { display: block; }
+  .lesson-index__meta strong { font-size: 12px; line-height: 1.55; }
+  .lesson-index li button { grid-template-columns: 26px minmax(0, 1fr) auto; }
+  .race-compare { word-break: keep-all; overflow-wrap: anywhere; }
+}

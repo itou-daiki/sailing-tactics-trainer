@@ -46,29 +46,33 @@ export function ConceptDiagram({ kind, angle, revealed }: { kind: DiagramKind; a
       {cover ? (
         <>
           <line className="cover-line" x1="210" y1="155" x2="365" y2="240" />
+          {revealed && <>
           <line className="leverage-bracket" x1="210" y1="285" x2="365" y2="285" />
           <text className="diagram-note" x="288" y="310" textAnchor="middle">横の距離を小さくする</text>
+          </>}
           <DiagramBoat x={210} y={155} label="自艇・先行" active />
           <DiagramBoat x={365} y={240} label="相手" />
         </>
       ) : (
         <>
-          <DiagramBoat x={145} y={downwind ? 165 : 265} label="左艇" active={revealed && downwind} down={downwind} />
-          <DiagramBoat x={355} y={downwind ? 165 : 265} label="右艇" active={revealed && !downwind} down={downwind} />
+          <DiagramBoat x={145} y={downwind ? 165 : 265} label="左艇" active={revealed && angle > 0 && downwind} down={downwind} />
+          <DiagramBoat x={355} y={downwind ? 165 : 265} label="右艇" active={revealed && angle > 0 && !downwind} down={downwind} />
         </>
       )}
 
+      {!cover && <>
       <g className="diagram-wind" transform={`translate(54 50) rotate(${angle})`}>
         <line x1="0" y1="-22" x2="0" y2="24" />
         <path d="M-7 15 L0 25 L7 15" />
       </g>
       <text className="diagram-wind-label" x="27" y="90">風 {angle === 0 ? "中央" : `右${angle}°`}</text>
 
-      {kind === "return" ? (
+      </>}
+      {kind === "return" && angle > 0 ? (
         <g className="return-arrow">
           <path d="M390 65 C435 90 435 125 405 145" />
           <path d="M399 134 L404 146 L416 142" />
-          <text x="390" y="58">平均風向へ戻る</text>
+          <text x="483" y="58" textAnchor="end">平均風向へ戻る</text>
         </g>
       ) : null}
     </svg>

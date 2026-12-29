@@ -83,3 +83,16 @@ describe("振れ戻りシナリオ", () => {
     expect(endTimes.size).toBeGreaterThan(1);
   });
 });
+
+describe("判断区間と最終レグ", () => {
+  it("自動操船中と範囲外の操作を記録・採点しない", () => {
+    for (const t of [-1, 9.5, 34, 39, 99, NaN]) expect(runScenario(t)).toEqual(runScenario(null));
+  });
+  it("最後の秒のタックも減速からの回復を最後まで数える", () => {
+    expect(runScenario(33).userManeuverLoss).toBeCloseTo(runScenario(11).userManeuverLoss);
+  });
+  it("実際に左右が入れ替わった場面だけを示す", () => {
+    expect(runScenario(null).events.some(e => e.kind === "cross-window")).toBe(false);
+    expect(runScenario(10).events.find(e => e.kind === "cross-window")?.time).toBe(21);
+  });
+});

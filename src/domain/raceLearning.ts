@@ -19,7 +19,7 @@ export interface RaceLearningFeedback {
 }
 
 const getRacePercent = (seconds: number, replay: RaceReplay) => {
-  const elapsedSeconds = Math.max(1, (replay.frames.at(-1)?.time ?? 0) + 1);
+  const elapsedSeconds = Math.max(1, replay.frames.at(-1)?.time ?? 0);
   return Math.round(seconds / elapsedSeconds * 100);
 };
 

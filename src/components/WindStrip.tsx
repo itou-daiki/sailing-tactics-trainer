@@ -1,9 +1,11 @@
 import { getWindAngle } from "../domain/simulation";
 
-export function WindStrip({ time, duration }: { time: number; duration: number }) {
+export function WindStrip({ time }: { time: number }) {
   const angle = getWindAngle(time);
-  const status = angle === 0 ? "平均風向" : angle >= 9.5 ? "右振れ 最大" : time <= 16 ? "右へ振れている" : "平均へ戻っている";
-  const points = Array.from({ length: duration + 1 }, (_, index) => {
+  const change = angle - getWindAngle(Math.max(0, time - 1));
+  const status = angle === 0 ? "平均風向" : change > 0 ? "右へ変化中" : change < 0 ? "平均へ戻り中" : "変化なし";
+  const duration = Math.max(time, 1);
+  const points = Array.from({ length: time + 1 }, (_, index) => {
     const x = (index / duration) * 260;
     const y = 36 - getWindAngle(index) * 2.4;
     return `${x},${y}`;
@@ -23,7 +25,7 @@ export function WindStrip({ time, duration }: { time: number; duration: number }
       </div>
       <div className="wind-strip__graph">
         <div className="wind-strip__status">{status}</div>
-        <svg viewBox="0 0 260 44" role="img" aria-label="右振れしてから平均風向へ戻るグラフ">
+        <svg viewBox="0 0 260 44" role="img" preserveAspectRatio="none" aria-label={`開始から${time}秒までの風向`}>
           <line x1="0" y1="36" x2="260" y2="36" className="wind-mean-line" />
           <polyline points={points} className="wind-history-line" />
           <line x1={cursorX} y1="3" x2={cursorX} y2="42" className="wind-cursor" />

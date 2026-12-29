@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePauseOnLeave } from "./usePauseOnLeave";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CourseBoard, type CourseComparison } from "./CourseBoard";
 import { BOAT_LENGTH_PX, type BlanketState } from "../domain/simulation";
 import {
@@ -101,11 +102,11 @@ const MANEUVER_REASON_OPTIONS: Array<{
 const getReasonLabel = (reason: ManeuverReason | null) =>
   MANEUVER_REASON_OPTIONS.find((option) => option.value === reason)?.label ?? "記録なし";
 
-const readPracticeHistory = (): PracticeHistory => {
+const readPracticeHistory = (fallback = EMPTY_PRACTICE_HISTORY): PracticeHistory => {
   try {
     return parsePracticeHistory(window.localStorage.getItem(PRACTICE_HISTORY_STORAGE_KEY));
   } catch {
-    return EMPTY_PRACTICE_HISTORY;
+    return fallback;
   }
 };
 
@@ -1468,6 +1469,11 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [activePlannedTime, setActivePlannedTime] = useState(() =>
     getFreeWindTimeline(initialSetup.config).peak
   );
+  usePauseOnLeave(useCallback(() => {
+    setIsPaused(true);
+    setResumeAfterReason(false);
+    setIsReplayPlaying(false);
+  }, []));
   const [time, setTime] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [liveSpeed, setLiveSpeed] = useState(1);
@@ -1480,7 +1486,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [referenceId, setReferenceId] = useState<string | null>(null);
   const [inspection, setInspection] = useState<DecisionSelection | null>(null);
   const [historySaved, setHistorySaved] = useState(true);
-  const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(readPracticeHistory);
+  const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(() => readPracticeHistory());
   const [runId, setRunId] = useState(0);
   const courseRef = useRef<HTMLDivElement>(null);
   const lastPress = useRef<{ x: number; y: number; time: number } | null>(null);
@@ -1604,7 +1610,10 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     if (phase !== "replay" || recordedRunId.current === runId) return;
     recordedRunId.current = runId;
     const attempt = createPracticeAttempt(activeConfig, maneuverReviews, replay);
-    const nextHistory = recordPracticeAttempt(practiceHistory, attempt);
+    // Freeze the comparison list for this replay, including its "n runs ago"
+    // labels. Incorporate other tabs at the next commit, never mid-inspection.
+    const latest = historySaved ? readPracticeHistory(practiceHistory) : practiceHistory;
+    const nextHistory = recordPracticeAttempt(latest, attempt);
     setPracticeHistory(nextHistory);
     // localStorage is used only as an on-device practice log. Browsers may deny
     // storage, so the current session continues even when persistence fails.
@@ -1615,7 +1624,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     } catch {
       setHistorySaved(false);
     }
-  }, [activeConfig, maneuverReviews, phase, practiceHistory, replay, runId]);
+  }, [activeConfig, historySaved, maneuverReviews, phase, practiceHistory, replay, runId]);
 
   const start = (config = draftConfig, plannedTime = draftPlannedTime) => {
     setRunId((id) => id + 1);

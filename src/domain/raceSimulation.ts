@@ -32,6 +32,8 @@ export interface RaceFrame {
   fleet: FleetBoatState[];
   rank: number;
   cleanAir: boolean;
+  inGust: boolean;
+  returning: boolean;
   onLiftedTack: boolean;
   isOcsOutstanding: boolean;
   lineDeltaBoatLengths: number;
@@ -137,7 +139,7 @@ const getStartX = (startEnd: StartEnd) =>
 
 const getInitialTack = (plan: FirstBeatPlan): Tack => plan === "right" ? "port" : "starboard";
 
-const getActionLabel = (type: RaceActionType) => ({
+export const getRaceActionLabel = (type: RaceActionType) => ({
   accelerate: "加速を始める",
   slow: "艇速を落として時間をつくる",
   tack: "タック",
@@ -158,10 +160,12 @@ const getRank = (user: Point, fleet: FleetBoatState[], isOcs: boolean) => {
   return 1 + finishedAhead + racingAhead;
 };
 
+export const PRESSURE = { bottom: 48, top: 105, leftEdge: 40, rightEdge: 60, factor: 1.1 };
+
 const getIsInGust = (position: Point, side: "left" | "right") =>
-  position.y >= 48
-  && position.y <= 105
-  && (side === "left" ? position.x <= 40 : position.x >= 60);
+  position.y >= PRESSURE.bottom
+  && position.y <= PRESSURE.top
+  && (side === "left" ? position.x <= PRESSURE.leftEdge : position.x >= PRESSURE.rightEdge);
 
 const getIsCleanAir = (user: BoatState, fleet: FleetBoatState[]) => !fleet.some((boat) => {
   const forwardDistance = boat.y - user.y;
@@ -194,6 +198,7 @@ export function runRaceScenario(
   actions: RaceAction[],
 ): RaceReplay {
   const normalizedActions = normalizeActions(actions);
+  const accepted: RaceAction[] = [];
   const events: RaceEvent[] = [
     ...START_SIGNALS,
     ...(config.condition === "current-push" ? [{
@@ -201,11 +206,6 @@ export function runRaceScenario(
       kind: "pressure" as const,
       label: "潮がライン方向へ押す：バウ位置を再確認",
     }] : []),
-    ...normalizedActions.map((action): RaceEvent => ({
-      time: action.time,
-      kind: "action",
-      label: `あなた：${getActionLabel(action.type)}`,
-    })),
   ];
   const fleetCount = clamp(Math.round(config.fleetSize), 4, 18) - 1;
   let user: BoatState = {
@@ -236,7 +236,7 @@ export function runRaceScenario(
     rank: fleetCount + 1,
   };
   let ocsOutstanding = false;
-  let startWasRecorded = false;
+  let crossedLine = false;
   let cleanAirSeconds = 0;
   let liftedTackSeconds = 0;
   let ruleRiskCount = 0;
@@ -246,9 +246,38 @@ export function runRaceScenario(
   const frames: RaceFrame[] = [];
 
   for (let time = RACE_FIRST_FRAME_TIME; time <= RACE_LAST_FRAME_TIME; time += 1) {
-    for (const action of normalizedActions.filter((item) => item.time === time)) {
-      if (action.type === "accelerate") accelerationUntil = time + 10;
-      if (action.type === "slow") slowUntil = time + 10;
+    // Positions belong to the boundary t. Commands affect velocity over [t, t+1).
+    const lineDeltaBoatLengths = getRaceStartLineY(user.x, config.condition) - user.y;
+    const markDistance = getDistance(user, RACE_WINDWARD_MARK);
+    const finished = time >= 0 && markDistance <= RACE_MARK_REACH_RADIUS;
+    const terminal = finished || time === RACE_LAST_FRAME_TIME;
+    if (time === 0) {
+      ocsOutstanding = lineDeltaBoatLengths < 0;
+      const rank = getRank(user, fleet, ocsOutstanding);
+      start = { isOcs: ocsOutstanding, ocsCleared: !ocsOutstanding, lineDeltaSeconds: 0, rank };
+      events.push(ocsOutstanding
+        ? { time, kind: "rule", label: "X旗：個別リコール（OCS）" }
+        : { time, kind: "start", label: `合図時の暫定順位 ${rank}位` });
+    }
+    if (time > 0 && ocsOutstanding && lineDeltaBoatLengths >= 0) {
+      ocsOutstanding = false;
+      returningToStart = false;
+      start.ocsCleared = true;
+      events.push({ time, kind: "start", label: "ライン下へ戻り、再スタート" });
+    }
+    if (time > 0 && !start.isOcs && !crossedLine && lineDeltaBoatLengths <= 0) {
+      const previous = frames[frames.length - 1].lineDeltaBoatLengths;
+      start.lineDeltaSeconds = time - 1 + (previous > 0 ? previous / (previous - lineDeltaBoatLengths) : 0);
+      crossedLine = true;
+    }
+
+    for (const action of normalizedActions.filter(item => item.time === time)) {
+      if (terminal || returningToStart || (user.y >= 109 && (action.type === "tack" || action.type === "bear-away")) || (action.type === "return" && !ocsOutstanding)
+        || (action.type === "tack" && time - lastUserTackTime < 4)) continue;
+      accepted.push(action);
+      events.push({ time, kind: "action", label: `あなた：${getRaceActionLabel(action.type)}` });
+      if (action.type === "accelerate") { accelerationUntil = time + 10; slowUntil = time - 1; }
+      if (action.type === "slow") { slowUntil = time + 10; accelerationUntil = time - 1; }
       if (action.type === "bear-away") bearAwayUntil = time + 3;
       if (action.type === "return" && time >= 0) returningToStart = true;
       if (action.type === "tack") {
@@ -258,7 +287,7 @@ export function runRaceScenario(
     }
 
     const condition = getCondition(config.condition, time);
-    if (time >= 0 && time - lastUserTackTime >= 5) {
+    if (!terminal && !returningToStart && time >= 0 && time - lastUserTackTime >= 5) {
       const atLeftLayline = user.x <= 17 && user.tack === "starboard";
       const atRightLayline = user.x >= 83 && user.tack === "port";
       if (atLeftLayline || atRightLayline) {
@@ -274,7 +303,7 @@ export function runRaceScenario(
       userHeading = condition.windAngle + (user.tack === "starboard" ? -78 : 78);
     }
     if (returningToStart) userHeading = 180;
-    if (!preStart && user.y >= 109) {
+    if (!returningToStart && !preStart && user.y >= 109) {
       userHeading = Math.atan2(
         RACE_WINDWARD_MARK.x - user.x,
         RACE_WINDWARD_MARK.y - user.y,
@@ -287,25 +316,58 @@ export function runRaceScenario(
     if (time - lastUserTackTime >= 0 && time - lastUserTackTime < 4) {
       userSpeed *= [0.42, 0.58, 0.76, 0.9][time - lastUserTackTime];
     }
-    if (!preStart && getIsInGust(user, condition.gustSide)) userSpeed *= 1.1;
+    const inGust = !preStart && getIsInGust(user, condition.gustSide);
+    if (inGust) userSpeed *= PRESSURE.factor;
 
-    if (time === 0 && !startWasRecorded) {
-      const lineDeltaBoatLengths = getRaceStartLineY(user.x, config.condition) - user.y;
-      const isOcs = lineDeltaBoatLengths < 0;
-      const rank = getRank(user, fleet, isOcs);
-      start = {
-        isOcs,
-        ocsCleared: !isOcs,
-        lineDeltaSeconds: Number((lineDeltaBoatLengths / Math.max(0.1, userSpeed)).toFixed(1)),
-        rank,
-      };
-      ocsOutstanding = isOcs;
-      events.push(isOcs
-        ? { time: 0, kind: "rule", label: "X旗：個別リコール（OCS）" }
-        : { time: 0, kind: "start", label: `スタート順位 ${rank}位` });
-      startWasRecorded = true;
+    const cleanAir = preStart || getIsCleanAir(user, fleet);
+    if (!preStart && !cleanAir) userSpeed *= 0.86;
+    user = { ...user, heading: userHeading, speed: userSpeed };
+
+    const ruleRisk = time >= 0 && fleet.some((boat) =>
+      user.tack === "port"
+      && boat.tack === "starboard"
+      && getDistance(user, boat) <= 2.2);
+    if (ruleRisk && time - lastRuleRiskTime >= 5) {
+      ruleRiskCount += 1;
+      lastRuleRiskTime = time;
+      events.push({ time, kind: "rule", label: "RRS 10：スターボード艇を先に避ける" });
     }
 
+    const onLiftedTack = getIsLiftedTack(user.tack, condition.windAngle);
+    if (!terminal && time >= 0 && cleanAir) cleanAirSeconds += 1;
+    if (!terminal && time >= 0 && onLiftedTack) liftedTackSeconds += 1;
+    const rank = getRank(user, fleet, ocsOutstanding);
+    frames.push({
+      time,
+      windAngle: condition.windAngle,
+      current: condition.current,
+      user,
+      fleet,
+      rank,
+      cleanAir,
+      inGust,
+      returning: returningToStart,
+      onLiftedTack,
+      isOcsOutstanding: ocsOutstanding,
+      lineDeltaBoatLengths,
+    });
+
+    if (time >= 0 && !markZoneEntered && markDistance <= RACE_MARK_ZONE_RADIUS) {
+      markZoneEntered = true;
+      events.push({
+        time,
+        kind: "mark",
+        label: "3艇身ゾーン：内外とオーバーラップを確認",
+      });
+    }
+    if (terminal) {
+      markReached = finished;
+      events.push({ time, kind: "mark", label: !finished ? "時間切れ・マーク未到達"
+        : ocsOutstanding ? "マーク到達・OCS未解消" : `第1上マーク ${rank}位` });
+      break;
+    }
+
+    user = move(user, userHeading, userSpeed, condition.current);
     fleet = fleet.map((boat, index) => {
       if (boat.markReachedTime !== undefined) return boat;
       let tack = boat.tack;
@@ -322,7 +384,7 @@ export function runRaceScenario(
         ) * 180 / Math.PI;
       }
       let speed = preStart ? boat.speed : 0.67 + (index % 4) * 0.015;
-      if (!preStart && getIsInGust(boat, condition.gustSide)) speed *= 1.1;
+      if (!preStart && getIsInGust(boat, condition.gustSide)) speed *= PRESSURE.factor;
       const nextBoat: FleetBoatState = {
         ...move({ ...boat, tack }, heading, speed, condition.current),
         id: boat.id,
@@ -330,63 +392,9 @@ export function runRaceScenario(
         tack,
       };
       return getDistance(nextBoat, RACE_WINDWARD_MARK) <= RACE_MARK_REACH_RADIUS
-        ? { ...nextBoat, speed: 0, markReachedTime: time }
+        ? { ...nextBoat, speed: 0, markReachedTime: time + 1 }
         : nextBoat;
     });
-
-    const cleanAir = preStart || getIsCleanAir(user, fleet);
-    if (!preStart && !cleanAir) userSpeed *= 0.86;
-    user = move(user, userHeading, userSpeed, condition.current);
-
-    const lineDeltaBoatLengths = getRaceStartLineY(user.x, config.condition) - user.y;
-    if (time > 0 && ocsOutstanding && lineDeltaBoatLengths >= 0) {
-      ocsOutstanding = false;
-      returningToStart = false;
-      start = { ...start, ocsCleared: true };
-      events.push({ time, kind: "start", label: "ライン下へ戻り、再スタート" });
-    }
-
-    const ruleRisk = time >= 0 && fleet.some((boat) =>
-      user.tack === "port"
-      && boat.tack === "starboard"
-      && getDistance(user, boat) <= 2.2);
-    if (ruleRisk && time - lastRuleRiskTime >= 5) {
-      ruleRiskCount += 1;
-      lastRuleRiskTime = time;
-      events.push({ time, kind: "rule", label: "RRS 10：スターボード艇を先に避ける" });
-    }
-
-    const onLiftedTack = getIsLiftedTack(user.tack, condition.windAngle);
-    if (time >= 0 && cleanAir) cleanAirSeconds += 1;
-    if (time >= 0 && onLiftedTack) liftedTackSeconds += 1;
-    const rank = getRank(user, fleet, ocsOutstanding);
-    frames.push({
-      time,
-      windAngle: condition.windAngle,
-      current: condition.current,
-      user,
-      fleet,
-      rank,
-      cleanAir,
-      onLiftedTack,
-      isOcsOutstanding: ocsOutstanding,
-      lineDeltaBoatLengths,
-    });
-
-    const markDistance = getDistance(user, RACE_WINDWARD_MARK);
-    if (time >= 0 && !markZoneEntered && markDistance <= RACE_MARK_ZONE_RADIUS) {
-      markZoneEntered = true;
-      events.push({
-        time,
-        kind: "mark",
-        label: "3艇身ゾーン：内外とオーバーラップを確認",
-      });
-    }
-    if (time >= 0 && markDistance <= RACE_MARK_REACH_RADIUS) {
-      markReached = true;
-      events.push({ time, kind: "mark", label: `第1上マーク ${rank}位` });
-      break;
-    }
   }
 
   events.sort((a, b) => a.time - b.time);
@@ -394,7 +402,7 @@ export function runRaceScenario(
   return {
     frames,
     events,
-    actions: normalizedActions,
+    actions: accepted,
     start,
     finishRank,
     cleanAirSeconds,
@@ -405,3 +413,27 @@ export function runRaceScenario(
 }
 
 export const getRaceTackLabel = (tack: Tack) => tack === "starboard" ? "スターボード" : "ポート";
+
+export interface CompletedRace {
+  config: RaceScenarioConfig;
+  replay: RaceReplay;
+}
+
+export function compareRaceRuns(
+  config: RaceScenarioConfig, current: RaceReplay, previous: CompletedRace, time: number,
+) {
+  const { config: other, replay } = previous;
+  if (config.condition !== other.condition || config.startEnd !== other.startEnd
+    || config.firstBeatPlan !== other.firstBeatPlan || config.fleetSize !== other.fleetSize) return null;
+
+  const a = current.frames[time - RACE_FIRST_FRAME_TIME];
+  const b = replay.frames[time - RACE_FIRST_FRAME_TIME];
+  const end = replay.frames[replay.frames.length - 1].time;
+  const currentEnd = current.frames[current.frames.length - 1].time;
+  return {
+    commonEnd: Math.min(currentEnd, end),
+    closer: a && b ? getDistance(b.user, RACE_WINDWARD_MARK) - getDistance(a.user, RACE_WINDWARD_MARK) : null,
+    earlier: current.markReached && replay.markReached && current.start.ocsCleared && replay.start.ocsCleared
+      ? end - currentEnd : null,
+  };
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConceptDiagram } from "./ConceptDiagram";
 import { DiagnosticQuestion, type DiagnosticResponse } from "./DiagnosticQuestion";
 import { getNextLessonId, type Confidence, type LessonDefinition, type LessonId } from "../domain/lessons";
@@ -15,10 +15,16 @@ export function ConceptLesson({
   onBack: () => void;
 }) {
   const [response, setResponse] = useState<DiagnosticResponse | null>(null);
-  const [angle, setAngle] = useState(lesson.diagram === "return" || lesson.diagram === "downwind" ? 10 : 0);
+  const initialAngle = lesson.diagram === "return" || lesson.diagram === "downwind" ? 10 : 0;
+  const [angle, setAngle] = useState(initialAngle);
+  const visual = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (response) visual.current?.scrollIntoView({ block: "start" });
+  }, [response]);
   const nextId = getNextLessonId(lesson.id);
 
   const submit = (nextResponse: DiagnosticResponse) => {
+    setAngle(10);
     setResponse(nextResponse);
     onRecord(
       lesson.id,
@@ -28,7 +34,11 @@ export function ConceptLesson({
     );
   };
 
-  const retry = () => setResponse(null);
+  const retry = () => {
+    setAngle(initialAngle);
+    setResponse(null);
+    visual.current?.scrollIntoView({ block: "start" });
+  };
 
   return (
     <>
@@ -41,7 +51,7 @@ export function ConceptLesson({
       </section>
 
       <div className="concept-workspace">
-        <section className="concept-visual" aria-label="考えるための図">
+        <section className="concept-visual" ref={visual} aria-label="考えるための図">
           <ConceptDiagram kind={lesson.diagram} angle={angle} revealed={response !== null} />
           {response && lesson.diagram !== "cover" ? (
             <div className="wind-control">
@@ -54,7 +64,9 @@ export function ConceptLesson({
                 value={angle}
                 onChange={(event) => setAngle(Number(event.target.value))}
               />
-              <output htmlFor="wind-angle">右 {angle}°</output>
+              <output htmlFor="wind-angle">{angle ? `右 ${angle}°` : "中央 0°"}</output>
+              <strong className="concept-gain">{angle === 0 ? "同じ高さ・前後差なし"
+                : `${lesson.diagram === "downwind" ? "左艇" : "右艇"}が${(12 * Math.sin(angle * Math.PI / 180)).toFixed(1)}艇身前`}</strong>
             </div>
           ) : null}
         </section>
@@ -69,6 +81,7 @@ export function ConceptLesson({
               </div>
               <div className="section-kicker">COACH RESPONSE / 考え方を確認</div>
               <h2>{response.evaluation.headline}</h2>
+              <p>選んだ答え　{lesson.question.options.find(option => option.id === response.optionId)?.label}</p>
               <p className="answer-feedback__main">{response.evaluation.feedback}</p>
               {response.evaluation.showScaffold ? (
                 <div className="scaffold-note">
@@ -86,7 +99,7 @@ export function ConceptLesson({
                     次のレッスンへ <span aria-hidden="true">→</span>
                   </button>
                 ) : (
-                  <button type="button" className="primary-action" onClick={onBack}>コースを確認する</button>
+                  <button type="button" className="primary-action" onClick={retry}>もう一度予想する</button>
                 )}
                 <button type="button" className="secondary-action" onClick={onBack}>コース一覧へ</button>
               </div>
@@ -95,10 +108,10 @@ export function ConceptLesson({
         </aside>
       </div>
 
-      <section className="lesson-objective-strip">
+      {response && <section className="lesson-objective-strip">
         <div><span>学ぶ判断</span><strong>{lesson.objective}</strong></div>
         <div><span>キーワード</span><strong>{lesson.vocabulary}</strong></div>
-      </section>
+      </section>}
     </>
   );
 }

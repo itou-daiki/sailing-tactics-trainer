@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePauseOnLeave } from "./usePauseOnLeave";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_RACE_CONFIG,
+  RACE_WINDWARD_MARK,
+  getRaceActionLabel,
   getRaceTackLabel,
+  compareRaceRuns,
+  type CompletedRace,
   runRaceScenario,
   type FirstBeatPlan,
   type RaceActionType,
@@ -76,19 +81,19 @@ const CONDITIONS: Array<{
   {
     value: "oscillating",
     title: "振れ＋艇団",
-    weather: "9kt｜左右7°｜微弱な横潮",
+    weather: "左右7°｜右にブロー｜微弱な横潮",
     briefing: "左右へ戻る風。スタート後は、艇団の乱れた風を抜けながらリフトをつなぎます。",
   },
   {
     value: "current-push",
     title: "上げ潮スタート",
-    weather: "8kt｜ライン方向0.2kt｜ピン寄り",
+    weather: "左にブロー｜ラインへ押す潮",
     briefing: "潮がラインへ押します。残り30秒でバウ位置を見直し、OCSを避けて加速します。",
   },
   {
     value: "right-pressure",
     title: "右奥のブロー",
-    weather: "10kt｜右へ最大12°｜右奥に濃い風",
+    weather: "右へ最大12°｜右奥に濃い風",
     briefing: "右海面のブローが残る想定。スタートの有利端だけでなく、最初に使う海面を優先します。",
   },
 ];
@@ -100,9 +105,9 @@ const START_ENDS: Array<{ value: StartEnd; label: string; call: string }> = [
 ];
 
 const BEAT_PLANS: Array<{ value: FirstBeatPlan; label: string; call: string }> = [
-  { value: "left", label: "左海面", call: "スターボードで出る" },
-  { value: "middle", label: "中央を保つ", call: "端へ早く行かない" },
-  { value: "right", label: "右海面", call: "ポートへ返す" },
+  { value: "left", label: "左海面", call: "左へ伸ばす" },
+  { value: "middle", label: "中央を保つ", call: "左へ出て自分で返す" },
+  { value: "right", label: "右海面", call: "ポートで出る" },
 ];
 
 const formatRaceTime = (time: number) => {
@@ -210,7 +215,7 @@ function RaceSetup({
             <li><span>START後</span><strong>前の艇の風？ クリーン？</strong></li>
             <li><span>マーク5艇身前</span><strong>内・外、オーバーラップは？</strong></li>
           </ol>
-          <p>この3か所で自動停止します。OCSならスタートでも止まります。声に出してから再開してください。</p>
+          <p>残り30秒とマーク手前で自動停止。OCSや乱れた風に入った時も止まります。</p>
           <RaceGlossary />
         </section>
       ) : (
@@ -313,21 +318,28 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
   });
   const [phase, setPhase] = useState<RacePhase>("setup");
   const [actions, setActions] = useState<Array<{ time: number; type: RaceActionType }>>([]);
+  usePauseOnLeave(useCallback(() => {
+    setPaused(true);
+  }, []));
   const [time, setTime] = useState(-60);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(4);
   const [activeCoachStop, setActiveCoachStop] = useState<RaceCoachStop | null>(null);
+  const [previous, setPrevious] = useState<CompletedRace | null>(null);
   const [reflection, setReflection] = useState<RaceLearningFocus | null>(null);
+  const [skipReflection, setSkipReflection] = useState(false);
   const timeRef = useRef(-60);
   const coachStopsSeenRef = useRef<Set<RaceCoachStop>>(new Set());
   const replay = useMemo(() => runRaceScenario(config, actions), [actions, config]);
   const learningFeedback = useMemo(() => getRaceLearningFeedback(replay), [replay]);
   const firstTime = replay.frames[0]?.time ?? -60;
   const lastTime = replay.frames.at(-1)?.time ?? firstTime;
-  const frame = replay.frames.find((item) => item.time === time)
-    ?? replay.frames.at(-1)
-    ?? replay.frames[0];
-  const markDistance = frame ? Math.hypot(frame.user.x - 50, frame.user.y - 125) : 0;
+  const reviewingAction = phase === "replay" && replay.actions.some(action => action.time === time);
+  const observed = useMemo(() => reviewingAction
+    ? runRaceScenario(config, replay.actions.filter(action => action.time < time)) : replay,
+  [config, replay, reviewingAction, time]);
+  const frame = observed.frames[time - firstTime];
+  const markDistance = frame ? Math.hypot(frame.user.x - RACE_WINDWARD_MARK.x, frame.user.y - RACE_WINDWARD_MARK.y) : 0;
 
   // React recommends synchronizing timers in an Effect and clearing them in cleanup.
   // Source: https://react.dev/reference/react/useEffect#connecting-to-an-external-system
@@ -353,8 +365,8 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
 
       if (level !== "guided" || !nextFrame) return;
       const nextMarkDistance = Math.hypot(
-        nextFrame.user.x - 50,
-        nextFrame.user.y - 125,
+        nextFrame.user.x - RACE_WINDWARD_MARK.x,
+        nextFrame.user.y - RACE_WINDWARD_MARK.y,
       );
       const stop = getRaceCoachStop({
         time: nextTime,
@@ -373,12 +385,16 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
   }, [lastTime, level, paused, phase, replay.frames, speed]);
 
   const workspace = useRef<HTMLDivElement>(null);
+  const replaySlider = useRef<HTMLInputElement>(null);
   const [runId, setRunId] = useState(0);
   useEffect(() => {
     if (phase === "running") workspace.current?.scrollIntoView({ block: "start" });
+    if (phase === "setup") window.scrollTo({ top: 0 });
+    if (phase === "replay") document.getElementById("race-debrief-title")?.scrollIntoView({ block: "start" });
   }, [phase, runId]);
 
   const restartRace = () => {
+    if (phase === "replay") setPrevious({ config, replay });
     setRunId((id) => id + 1);
     setActions([]);
     setTime(-60);
@@ -388,6 +404,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
     coachStopsSeenRef.current.clear();
     setActiveCoachStop(null);
     setReflection(null);
+    setSkipReflection(false);
     setPhase("running");
   };
 
@@ -399,6 +416,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
           level={level}
           onChange={setConfig}
           onLevelChange={(nextLevel) => {
+            if (nextLevel === level) return;
             setLevel(nextLevel);
             setConfig(nextLevel === "guided"
               ? { ...DEFAULT_RACE_CONFIG, fleetSize: 4 }
@@ -411,10 +429,17 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
   }
 
   if (!frame) return null;
-  const eventToShow = phase === "running"
-    ? replay.events.find((event) => event.time > time && event.time >= firstTime)
-    : replay.events.filter((event) => event.time <= time).at(-1);
-  const raceSeconds = Math.max(1, lastTime + 1);
+  const eventToShow = observed.events.filter(event => event.time <= time).at(-1);
+  const showResults = reflection !== null || skipReflection;
+  const comparison = phase === "replay" && showResults && previous
+    ? compareRaceRuns(config, replay, previous, time) : null;
+  const hideFinish = !showResults && replay.markReached && replay.start.ocsCleared;
+  const currentEvent = hideFinish && eventToShow?.time === lastTime ? "マーク到達" : eventToShow?.label;
+  const raceSeconds = Math.max(1, lastTime);
+  const lastTack = replay.actions.filter(a => a.type === "tack").at(-1);
+  const recovery = lastTack ? Math.max(0, 4 - (time - lastTack.time)) : 0;
+  const locked = time >= lastTime || frame.returning;
+  const autoApproach = frame.user.y >= 109;
   const cleanAirPercent = Math.round(replay.cleanAirSeconds / raceSeconds * 100);
   const liftedPercent = Math.round(replay.liftedTackSeconds / raceSeconds * 100);
   const positionsGained = replay.start.rank - replay.finishRank;
@@ -427,9 +452,13 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
   );
 
   const recordAction = (type: RaceActionType) => {
-    setActions((current) => current.some((action) => action.time === time && action.type === type)
-      ? current
-      : [...current, { time, type }]);
+    if (locked || (type === "tack" && (recovery || autoApproach))) return;
+    setActions(current => {
+      const isSpeed = type === "accelerate" || type === "slow";
+      const keep = current.filter(a => a.time !== time ||
+        (a.type !== type && !(isSpeed && (a.type === "accelerate" || a.type === "slow"))));
+      return [...keep, { time, type }];
+    });
   };
 
   return (
@@ -443,15 +472,16 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
       </section>
 
       <div className="race-workspace" ref={workspace}>
-        <RaceCourseBoard config={config} frame={frame} replay={replay} />
+        <RaceCourseBoard config={config} frame={frame} replay={observed}
+          previous={comparison && comparison.closer !== null && !reviewingAction ? previous?.replay : undefined} />
 
         <aside className="race-console" aria-label={phase === "running" ? "実戦操作" : "レース振り返り"}>
           <div className="race-console__clock">
             <span>{phase === "running" ? "RACE CLOCK" : "REPLAY"}</span>
             <strong>{formatRaceTime(time)}</strong>
-            <small>{getRaceTackLabel(frame.user.tack)}｜風 {frame.windAngle >= 0 ? "右" : "左"}{Math.abs(frame.windAngle).toFixed(0)}°</small>
+            <small>{getRaceTackLabel(frame.user.tack)}｜風 {Math.abs(frame.windAngle) < .5 ? "中央" : (frame.windAngle > 0 ? "右" : "左") + Math.abs(frame.windAngle).toFixed(0) + "°"}</small>
           </div>
-          <p className="race-live-call">{call}</p>
+          {!activeCoachStop && <p className="race-live-call">{reviewingAction ? "操作直前。1秒進めて、位置の変化を確認。" : time === lastTime ? currentEvent : frame.returning ? "ライン下に戻るまで自動で進みます。" : autoApproach && !frame.isOcsOutstanding ? "マークへ自動操船中" : call}</p>}
 
           {activeCoachStop ? (
             <section className="race-coach-stop" aria-live="polite">
@@ -466,23 +496,23 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
           {phase === "running" ? (
             <>
               <div className="race-controls" aria-label="自艇の操作">
-                <button type="button" onClick={() => recordAction("slow")}>
+                <button type="button" disabled={locked} onClick={() => recordAction("slow")}>
                   <strong>減速</strong><span>時間をつくる</span>
                 </button>
-                <button type="button" className="is-primary" onClick={() => recordAction("accelerate")}>
+                <button type="button" className="is-primary" disabled={locked} onClick={() => recordAction("accelerate")}>
                   <strong>加速</strong><span>ラインへ出る</span>
                 </button>
                 {frame.isOcsOutstanding ? (
-                  <button type="button" className="is-recall" onClick={() => recordAction("return")}>
+                  <button type="button" className="is-recall" disabled={locked} onClick={() => recordAction("return")}>
                     <strong>ライン下へ戻る</strong><span>OCSを解消</span>
                   </button>
                 ) : (
-                  <button type="button" onClick={() => recordAction("bear-away")}>
+                  <button type="button" disabled={locked || autoApproach} onClick={() => recordAction("bear-away")}>
                     <strong>{level === "guided" ? "下る（ベア）" : "ベア"}</strong><span>スペースをつくる</span>
                   </button>
                 )}
-                <button type="button" className="is-tack" onClick={() => recordAction("tack")}>
-                  <strong>タック</strong><span>{actions.filter((item) => item.type === "tack").length}回</span>
+                <button type="button" className="is-tack" disabled={locked || autoApproach || recovery > 0} onClick={() => recordAction("tack")}>
+                  <strong>タック</strong><span>{replay.actions.filter((item) => item.type === "tack").length}回{recovery > 0 && `・あと${recovery}秒`}</span>
                 </button>
               </div>
               <div className="race-transport">
@@ -505,13 +535,35 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
           ) : (
             <>
               <label className="race-replay-range">
-                <span>時刻を戻して、判断の直前を見る</span>
-                <input type="range" aria-label="レースのリプレイ時刻" min={firstTime} max={lastTime} value={time} onChange={(event) => setTime(Number(event.target.value))} />
+                <span>{reviewingAction
+                  ? replay.actions.filter(action => action.time === time)
+                    .map(action => getRaceActionLabel(action.type)).join(" ／ ") + "の直前"
+                  : "自分の操作を選ぶと直前の位置に戻ります"}</span>
+                <input ref={replaySlider} type="range" aria-label="レースのリプレイ時刻" min={firstTime} max={lastTime} value={time} onChange={(event) => setTime(Number(event.target.value))} />
               </label>
+              {comparison && !reviewingAction && (
+                <div className="race-compare">
+                  {comparison.closer === null
+                    ? <button className="secondary-action" type="button" onClick={() => setTime(comparison.commonEnd)}>
+                        前走終了の{comparison.commonEnd}秒に戻る
+                      </button>
+                    : Math.abs(comparison.closer) < .05 ? "マークまでの距離は前走と同じ"
+                    : `マークまで前走より${Math.abs(comparison.closer).toFixed(1)}艇身${comparison.closer > 0 ? "近い" : "遠い"}`}
+                </div>
+              )}
               <div className="race-replay-events" aria-label="重要な出来事">
-                {replay.events.filter((event) => event.time >= firstTime).map((event, index) => (
-                  <button key={`${event.time}-${event.kind}-${index}`} type="button" className={event.time === time ? "is-active" : ""} onClick={() => setTime(event.time)}>
-                    <span>{formatRaceTime(event.time)}</span>{event.label}
+                {reviewingAction ? (
+                  <button type="button" className="is-active" onClick={() => {
+                    setTime(time + 1);
+                    replaySlider.current?.focus({ preventScroll: true });
+                  }}>1秒進める →</button>
+                ) : replay.events.filter((event) => event.time >= firstTime).map((event, index) => (
+                  <button key={`${event.time}-${event.kind}-${index}`} type="button" className={event.time === time ? "is-active" : ""} onClick={() => {
+                    setTime(event.time);
+                    replaySlider.current?.focus({ preventScroll: true });
+                    workspace.current?.scrollIntoView({ block: "start" });
+                  }}>
+                    <span>{formatRaceTime(event.time)}</span>{hideFinish && event.time === lastTime && event.kind === "mark" ? "マーク到達" : event.label}
                   </button>
                 ))}
               </div>
@@ -519,40 +571,21 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
           )}
 
           <dl className="race-live-facts">
-            <div><dt>順位</dt><dd>{frame.rank} / {config.fleetSize}</dd></div>
-            <div><dt>クリーンエア</dt><dd>{frame.cleanAir ? "確保" : "乱れた風"}</dd></div>
-            <div><dt>{phase === "running" ? "次の出来事" : "直近の記録"}</dt><dd>{eventToShow?.label ?? "記録なし"}</dd></div>
+            <div><dt>暫定順位</dt><dd>{time < 0 || frame.isOcsOutstanding || (time === lastTime && (!replay.markReached || hideFinish)) ? "—" : `${frame.rank} / ${config.fleetSize}`}</dd></div>
+            <div><dt>自艇の速さ</dt><dd>{frame.user.speed.toFixed(2)}艇身/秒</dd></div>
+            <div><dt>直近の記録</dt><dd>{currentEvent ?? "記録なし"}</dd></div>
           </dl>
           {level === "guided" ? <RaceGlossary /> : null}
         </aside>
       </div>
 
-      {phase === "replay" ? (
+      {phase === "replay" && !reviewingAction ? (
         <section className="race-debrief" aria-labelledby="race-debrief-title">
           <div className="section-kicker">RACE REVIEW / レースを振り返る</div>
-          <h2 id="race-debrief-title">順位が変わった理由を確認する</h2>
-          <div className="race-score-line">
-            <div className={replay.start.isOcs ? "is-alert" : ""}>
-              <span>START</span>
-              <strong>{replay.start.isOcs ? "OCS" : `${replay.start.lineDeltaSeconds.toFixed(1)}秒遅れ`}</strong>
-              <small>{replay.start.isOcs
-                ? replay.start.ocsCleared ? "戻って再スタート" : "未解消：記録なし"
-                : `${replay.start.rank}位で通過`}</small>
-            </div>
-            <i aria-hidden="true">→</i>
-            <div>
-              <span>MARK 1</span>
-              <strong>{replay.start.isOcs && !replay.start.ocsCleared ? "記録なし" : `${replay.finishRank}位`}</strong>
-              <small>{replay.start.isOcs && !replay.start.ocsCleared
-                ? "ライン下へ戻っていない"
-                : replay.start.isOcs
-                  ? "再スタート後の到達順位"
-                : positionsGained > 0 ? `${positionsGained}艇抜いた` : positionsGained < 0 ? `${Math.abs(positionsGained)}艇失った` : "順位維持"}</small>
-            </div>
-          </div>
+          <h2 id="race-debrief-title">次の1走を考える</h2>
           <fieldset className="race-reflection">
             <legend>自分では、次にどこを直す？</legend>
-            <p>数値を見る前に1つ選びます。選んだあと、レース記録と照らし合わせます。</p>
+            <p>集計を見る前に、次の1走で試すことを選びます。</p>
             <div className="race-reflection__options">
               {REFLECTION_OPTIONS.map((option) => (
                 <button
@@ -575,11 +608,42 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
               </aside>
             ) : null}
           </fieldset>
-          <div className="race-metrics">
-            <div><span>きれいな風で走れた</span><strong>{cleanAirPercent}%</strong><small>前に艇がいない時間</small></div>
-            <div><span>リフト側を走れた</span><strong>{liftedPercent}%</strong><small>振れに対して有利なタック</small></div>
-            <div><span>権利リスク</span><strong>{replay.ruleRiskCount}回</strong><small>ポート対スターボード</small></div>
-          </div>
+          {!showResults && <button type="button" className="text-action" onClick={() => setSkipReflection(true)}>
+            選ばずに集計を見る
+          </button>}
+          {showResults && <>
+            <div className="race-score-line">
+              <div className={replay.start.isOcs ? "is-alert" : ""}>
+                <span>START</span>
+                <strong>{replay.start.isOcs ? "OCS" : `${replay.start.lineDeltaSeconds.toFixed(1)}秒後に通過`}</strong>
+                <small>{replay.start.isOcs
+                  ? replay.start.ocsCleared ? "戻って再スタート" : "未解消：記録なし"
+                  : `合図時の暫定${replay.start.rank}位`}</small>
+              </div>
+              <i aria-hidden="true">→</i>
+              <div>
+                <span>MARK 1</span>
+                <strong>{!replay.markReached ? "未到達" : replay.start.isOcs && !replay.start.ocsCleared ? "記録なし" : `${replay.finishRank}位`}</strong>
+                <small>{!replay.markReached ? "制限時間で終了" : replay.start.isOcs && !replay.start.ocsCleared
+                  ? "ライン下へ戻っていない"
+                  : replay.start.isOcs
+                    ? "再スタート後の到達順位"
+                  : positionsGained > 0 ? `${positionsGained}艇抜いた` : positionsGained < 0 ? `${Math.abs(positionsGained)}艇失った` : "順位維持"}</small>
+              </div>
+            </div>
+            {comparison && <p className="race-compare">
+              前走と同じ条件　{CONDITIONS.find(c => c.value === config.condition)?.title} ／ {config.fleetSize}艇 ／ {START_ENDS.find(c => c.value === config.startEnd)?.label} ／ {BEAT_PLANS.find(c => c.value === config.firstBeatPlan)?.label}
+              <br />
+              {comparison.earlier === null ? "両方のスタートが成立し、マークに到達したときだけ時間を比較します。"
+                : comparison.earlier === 0 ? "マーク到達は前走と同時です。"
+                : `マーク到達は前走より${Math.abs(comparison.earlier)}秒${comparison.earlier > 0 ? "早い" : "遅い"}です。`}
+            </p>}
+            <div className="race-metrics">
+              <div><span>きれいな風で走れた</span><strong>{cleanAirPercent}%</strong><small>乱れた風の外にいた時間</small></div>
+              <div><span>リフト側を走れた</span><strong>{liftedPercent}%</strong><small>振れに対して有利なタック</small></div>
+              <div><span>権利リスク</span><strong>{replay.ruleRiskCount}回</strong><small>ポート対スターボード</small></div>
+            </div>
+          </>}
           <div className="race-water-transfer">
             <strong>次の水上練習で確認する3項目</strong>
             <ol>
@@ -591,6 +655,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
           <div className="race-end-actions">
             <button type="button" onClick={restartRace}>{reflection ? `${learningFeedback.label}をもう一度` : "同じ海面でもう一度"}</button>
             <button type="button" onClick={() => {
+              setPrevious({ config, replay });
               setReflection(null);
               setPhase("setup");
             }}>{level === "guided" ? "中級へ進む／条件を変える" : "条件を変える"}</button>

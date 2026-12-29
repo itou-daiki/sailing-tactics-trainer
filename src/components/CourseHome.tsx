@@ -104,7 +104,7 @@ export function CourseHome({
                   <span className="lesson-index__meta">
                     <small>{lesson.duration}</small>
                     <strong className={record && record.bestScore < 70 ? "needs-review-text" : ""}>
-                      {getMasteryLabel(record?.bestScore)}
+                      {record ? <>{record.attempts}回<br />直近 {record.lastScore}<br />最高 {record.bestScore}</> : "未実施"}
                     </strong>
                   </span>
                   <span className="lesson-index__arrow" aria-hidden="true">→</span>
@@ -117,7 +117,7 @@ export function CourseHome({
 
       <aside className="course-principle">
         <strong>評価する内容</strong>
-        <p>最終順位だけではなく、観察できた情報から再現可能な判断をしたかを評価します。</p>
+        <p>基礎レッスンは最高70点以上で完了です。点数は教材内の目安です。実際に見た風や相手の位置を言葉にしてみましょう。</p>
       </aside>
     </div>
   );

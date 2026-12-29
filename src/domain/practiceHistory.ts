@@ -1,3 +1,4 @@
+import { canManeuverAt, runFreeScenario, type ManeuverReasonCall } from "./freeSimulation";
 import type {
   FreeScenarioConfig,
   FreeScenarioReplay,
@@ -12,6 +13,8 @@ export const PRACTICE_HISTORY_LIMIT = 8;
 
 export interface PracticeAttempt {
   completedAt: string;
+  // Older v1 summaries have no operation log. Never infer their missing calls.
+  log?: { model: 1; endTime: number; calls: ManeuverReasonCall[] };
   config: FreeScenarioConfig;
   maneuverCount: number;
   recordedCallCount: number;
@@ -62,10 +65,11 @@ const isFreeScenarioConfig = (value: unknown): value is FreeScenarioConfig => {
   if (typeof value !== "object" || value === null) return false;
   const config = value as Partial<FreeScenarioConfig>;
   return (config.leg === "upwind" || config.leg === "downwind")
-    && isFiniteNumber(config.shiftAngle)
+    && isFiniteNumber(config.shiftAngle) && Number.isInteger(config.shiftAngle) && Math.abs(config.shiftAngle) <= 18
     && WIND_PATTERNS.includes(config.windPattern as WindPattern)
     && ["quick", "standard", "slow"].includes(config.windTempo ?? "")
-    && isFiniteNumber(config.leverageBoatLengths)
+    && isFiniteNumber(config.leverageBoatLengths) && Number.isInteger(config.leverageBoatLengths)
+    && config.leverageBoatLengths >= 2 && config.leverageBoatLengths <= 22
     && ["hold", "optimize", "fixed", "cover"].includes(config.opponentMode ?? "");
 };
 
@@ -117,6 +121,13 @@ export function createPracticeAttempt(
   );
   return {
     completedAt,
+    log: {
+      model: 1,
+      endTime: replay.endTime,
+      calls: reviews.flatMap(({ time, declaredReason }) =>
+        declaredReason ? [{ time, reason: declaredReason }] : []
+      ),
+    },
     config: { ...config },
     maneuverCount: reviews.length,
     recordedCallCount: reviews.filter((review) => review.declaredReason !== null).length,
@@ -157,6 +168,22 @@ export function getPreviousRuns(history: PracticeHistory) {
     runsAgo: index + 1,
     sameConditions: isSamePracticeConfig(current.config, attempt.config),
   }));
+}
+
+export function getComparableRuns(history: PracticeHistory) {
+  return getPreviousRuns(history).flatMap(({ attempt, runsAgo, sameConditions }) => {
+    const log = attempt.log;
+    if (!sameConditions || log?.model !== 1 || !Array.isArray(log.calls)
+      || log.calls.length !== attempt.maneuverCount || log.calls.length !== attempt.recordedCallCount
+      || !log.calls.every((call, i, calls) => call && canManeuverAt(call.time, calls[i - 1]?.time)
+        && ["wind", "opponent", "mark"].includes(call.reason))) return [];
+
+    const replay = runFreeScenario(attempt.config, log.calls.map(call => call.time));
+    if (replay.userManeuverTimes.length !== log.calls.length || replay.endTime !== log.endTime
+      || replay.markResult !== attempt.markResult
+      || Math.abs(replay.finalRelativeGain - attempt.relativeGain) > 1e-6) return [];
+    return [{ runsAgo, replay, calls: log.calls }];
+  });
 }
 
 const isConfirmedAttempt = (attempt: PracticeAttempt) =>

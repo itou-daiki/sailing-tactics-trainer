@@ -1,6 +1,7 @@
+import { layoutCourse } from "../domain/courseLayout";
 import type { Frame, Point } from "../domain/simulation";
 import {
-  BOAT_LENGTH_PX,
+  BOAT_LENGTH_PX, DOWNWIND_MARK, UPWIND_MARK,
   getMarkDistance,
   MARK_REACH_RADIUS_PX,
 } from "../domain/simulation";
@@ -11,7 +12,7 @@ interface TrackReplay {
 
 export interface CourseComparison {
   replay: TrackReplay;
-  variant: "coach" | "no-tack";
+  variant: "coach" | "no-tack" | "reference";
   label: string;
 }
 
@@ -26,19 +27,10 @@ interface CourseBoardProps {
   };
 }
 
-const screenPoint = (point: Point) => ({
-  x: 275 + (point.x - 275) * 0.82,
-  y: 525 - (point.y - 90) * 1.35,
-});
+const pointList = (points: Point[]) =>
+  points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
 
-const polylinePoints = (replay: TrackReplay, until: number) =>
-  replay.frames
-    .slice(0, until + 1)
-    .map((item) => screenPoint(item.user))
-    .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
-    .join(" ");
-
-const getBlanketWakePoints = (frame: Frame) => {
+const getBlanketWakePoints = (frame: Frame, project: (p: Point) => Point) => {
   if (!frame.blanket) return "";
   const source = frame.blanket.source === "user" ? frame.user : frame.opponent;
   const radians = frame.blanket.wakeHeading * Math.PI / 180;
@@ -47,36 +39,37 @@ const getBlanketWakePoints = (frame: Frame) => {
   const startWidth = 5;
   const endWidth = 18;
   const length = 90;
-  return [
+  return pointList([
     { x: source.x + perpendicular.x * startWidth, y: source.y + perpendicular.y * startWidth },
     { x: source.x + direction.x * length + perpendicular.x * endWidth, y: source.y + direction.y * length + perpendicular.y * endWidth },
     { x: source.x + direction.x * length - perpendicular.x * endWidth, y: source.y + direction.y * length - perpendicular.y * endWidth },
     { x: source.x - perpendicular.x * startWidth, y: source.y - perpendicular.y * startWidth },
-  ].map(screenPoint).map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  ].map(project));
 };
 
-function Boat({
-  point,
-  heading,
-  label,
-  variant,
-}: {
-  point: Point;
+function Boat({ position, heading, label, variant }: {
+  position: ReturnType<typeof layoutCourse>["user"];
   heading: number;
   label: string;
   variant: "user" | "opponent";
 }) {
-  const position = screenPoint(point);
+  const { anchor, icon, label: tag } = position;
+  const offset = anchor.x !== icon.x || anchor.y !== icon.y;
   return (
-    <g transform={`translate(${position.x} ${position.y})`}>
-      <g transform={`rotate(${heading})`}>
-        <path className={`boat boat--${variant}`} d="M 0 -18 L 8 14 L 0 9 L -8 14 Z" />
+    <g className={`vessel vessel--${variant}`}>
+      {offset && <>
+        <line className="boat-leader" x1={anchor.x} y1={anchor.y} x2={icon.x} y2={icon.y} />
+        <circle className={`boat-anchor boat--${variant}`} cx={anchor.x} cy={anchor.y} r="5" />
+      </>}
+      <line className="boat-leader" x1={icon.x} y1={icon.y} x2={tag.x} y2={tag.y} />
+      <g transform={`translate(${icon.x} ${icon.y}) rotate(${heading})`}>
+        <path className={`boat boat--${variant}`} d="M 0 -18 L 9 14 L 0 9 L -9 14 Z" />
         <line className="boat__mast" x1="0" y1="-10" x2="0" y2="10" />
       </g>
-      <rect className={`boat-label boat-label--${variant}`} x="-23" y="20" width="46" height="18" />
-      <text className="boat-label__text" x="0" y="33" textAnchor="middle">
-        {label}
-      </text>
+      <g transform={`translate(${tag.x} ${tag.y})`}>
+        <rect className={`boat-label boat-label--${variant}`} x="-29" y="-15" width="58" height="30" rx="3" />
+        <text className="boat-label__text" y="7" textAnchor="middle">{label}</text>
+      </g>
     </g>
   );
 }
@@ -88,31 +81,34 @@ export function CourseBoard({
   leg = "upwind",
   meetingForecast,
 }: CourseBoardProps) {
-  const userPosition = screenPoint(frame.user);
-  const opponentPosition = screenPoint(frame.opponent);
+  const sailed = replay.frames.slice(0, frame.time + 1);
+  const tracks = comparisons.map(c => c.replay.frames.slice(0, frame.time + 1).map(f => f.user));
+  const visible: Point[] = [...sailed.flatMap(f => [f.user, f.opponent]), ...tracks.flat()];
+  if (meetingForecast) visible.push(meetingForecast.point);
+  const { project, user, opponent, target, radius } = layoutCourse(
+    visible, leg === "upwind" ? UPWIND_MARK : DOWNWIND_MARK, frame.user, frame.opponent,
+  );
+  const userPosition = user.anchor;
+  const opponentPosition = opponent.anchor;
   const gain = frame.relativeGain / BOAT_LENGTH_PX;
   const markDistance = getMarkDistance(frame.user, leg) / BOAT_LENGTH_PX;
   const isAtMark = markDistance <= MARK_REACH_RADIUS_PX / BOAT_LENGTH_PX;
-  const meetingForecastPoint = meetingForecast ? screenPoint(meetingForecast.point) : null;
-  const blanketTarget = frame.blanket
-    ? screenPoint(frame.blanket.affected === "user" ? frame.user : frame.opponent)
-    : null;
-
+  const meetingForecastPoint = meetingForecast ? project(meetingForecast.point) : null;
   return (
     <section className={isAtMark ? "course-board course-board--at-mark" : "course-board"} aria-label="コース上の自艇と相手艇">
       <div className="course-board__readout">
         <span className="readout-label">相手との差</span>
-        <strong className={gain >= 0 ? "gain-positive" : "gain-negative"}>
-          {gain >= 0 ? "+" : ""}
-          {gain.toFixed(1)}艇身
+        <strong className={gain >= 0.05 ? "gain-positive" : gain <= -0.05 ? "gain-negative" : ""}>
+          {gain >= 0.05 ? "+" : ""}
+          {(Math.abs(gain) < 0.05 ? 0 : gain).toFixed(1)}艇身
         </strong>
-        <small>マークまで {markDistance.toFixed(1)}艇身</small>
+        <small>{leg === "upwind" ? "風上" : "風下"}マークまで {markDistance.toFixed(1)}艇身</small>
       </div>
 
-      <svg className="course-map" viewBox="0 0 550 560" role="img" aria-labelledby="course-title course-desc">
+      <svg className="course-map" viewBox="0 0 550 490" role="img" aria-labelledby="course-title course-desc">
         <title id="course-title">420二艇の航跡とラダーラング</title>
         <desc id="course-desc">
-          オレンジが自艇、紺色が相手艇です。横線は現在の風向に合わせて回転します。
+          オレンジが自艇、白が相手艇です。近接時は引き出し線の点が艇の位置です。横線は現在の風向に合わせて回転します。
           {meetingForecast ? `破線は約${meetingForecast.seconds}秒先の予測ミート点です。` : ""}
           {frame.blanket ? `${frame.blanket.affected === "user" ? "自艇" : "相手艇"}がブランケットで減速しています。` : ""}
         </desc>
@@ -120,93 +116,67 @@ export function CourseBoard({
           <pattern id="chart-grid" width="28" height="28" patternUnits="userSpaceOnUse">
             <path d="M 28 0 L 0 0 0 28" className="chart-grid" fill="none" />
           </pattern>
-          <marker id="gain-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 Z" className="gain-arrow" />
-          </marker>
         </defs>
 
-        <rect width="550" height="560" className="course-map__water" />
-        <rect width="550" height="560" fill="url(#chart-grid)" />
+        <rect width="550" height="490" className="course-map__water" />
+        <rect width="550" height="490" fill="url(#chart-grid)" />
 
-        {frame.blanket && blanketTarget ? (
-          <g className="blanket-wake" aria-label={`${frame.blanket.affected === "user" ? "自艇" : "相手艇"}がブランケットで${Math.round((1 - frame.blanket.speedMultiplier) * 100)}%減速`}>
-            <polygon points={getBlanketWakePoints(frame)} />
-            <text x={blanketTarget.x + 18} y={blanketTarget.y - 22}>DIRTY AIR</text>
-            <text x={blanketTarget.x + 18} y={blanketTarget.y - 10}>−{Math.round((1 - frame.blanket.speedMultiplier) * 100)}%</text>
+        {frame.blanket && (
+          <g className="blanket-wake">
+            <polygon points={getBlanketWakePoints(frame, project)} />
           </g>
-        ) : null}
+        )}
 
-        <g className="ladder-rungs" transform={`rotate(${frame.windAngle} 275 295)`}>
-          {[75, 135, 195, 255, 315, 375, 435, 495].map((y) => (
-            <line key={y} x1="-80" y1={y} x2="630" y2={y} />
-          ))}
+        <g className="ladder-rungs" transform={`rotate(${frame.windAngle} ${opponentPosition.x} ${opponentPosition.y})`}>
+          {Array.from({ length: 21 }, (_, i) => {
+            const y = opponentPosition.y + (i - 10) * 60;
+            return <line key={i} className={i === 10 ? "opponent-rung" : undefined} x1="-250" y1={y} x2="800" y2={y} />;
+          })}
         </g>
-
-        <g className="course-mark" transform={`translate(275 ${leg === "upwind" ? 45 : 515})`}>
-          <circle className="mark-reach-zone" cx="0" cy="0" r="42" />
-          <path d={leg === "upwind" ? "M 0 -19 L 17 14 L -17 14 Z" : "M 0 19 L 17 -14 L -17 -14 Z"} />
-          <line
-            x1="-27"
-            y1={leg === "upwind" ? 22 : -22}
-            x2="27"
-            y2={leg === "upwind" ? 22 : -22}
-          />
-          <text x="0" y={leg === "upwind" ? 40 : -30} textAnchor="middle">
-            {leg === "upwind" ? "風上マーク" : "風下マーク"}
-          </text>
+        <g className="mean-wind-axis"><line x1={target.x} y1="0" x2={target.x} y2="490" /></g>
+        <circle className="mark-reach-zone" cx={target.x} cy={target.y} r={radius} />
+        <polyline className="track track--opponent" points={pointList(sailed.map(f => project(f.opponent)))} />
+        <polyline className="track track--user" points={pointList(sailed.map(f => project(f.user)))} />
+        {comparisons.map((comparison, index) => {
+          const points = tracks[index].map(project);
+          const end = points.at(-1);
+          return (
+            <g className="ghost-tracks" key={comparison.variant} aria-label={comparison.label}>
+              <polyline className={`track track--${comparison.variant}`} points={pointList(points)} />
+              {comparison.variant === "reference" && end && frame.time < comparison.replay.frames.length &&
+                <circle className="reference-point" cx={end.x} cy={end.y} r="11" />}
+            </g>
+          );
+        })}
+        <g className="course-mark" transform={`translate(${target.x} ${target.y})`}>
+          <path d={leg === "upwind" ? "M 0 -16 L 15 12 L -15 12 Z" : "M 0 16 L 15 -12 L -15 -12 Z"} />
         </g>
-
-        <g className="mean-wind-axis">
-          <line x1="275" y1="82" x2="275" y2="530" />
-          <text x="284" y="105">平均風向</text>
-        </g>
-
-        {comparisons.length > 0 ? (
-          <g className="ghost-tracks" aria-label="比較航跡">
-            {comparisons.map((comparison) => (
-              <polyline
-                key={`${comparison.variant}-${comparison.label}`}
-                className={`track track--${comparison.variant}`}
-                points={polylinePoints(comparison.replay, frame.time)}
-              />
-            ))}
-          </g>
-        ) : null}
-
-        <polyline className="track track--opponent" points={replay.frames.slice(0, frame.time + 1).map((item) => screenPoint(item.opponent)).map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ")} />
-        <polyline className="track track--user" points={polylinePoints(replay, frame.time)} />
-
         {meetingForecast && meetingForecastPoint ? (
           <g className="meeting-forecast" aria-label={`約${meetingForecast.seconds}秒先の予測ミート点`}>
             <line x1={userPosition.x} y1={userPosition.y} x2={meetingForecastPoint.x} y2={meetingForecastPoint.y} />
             <line x1={opponentPosition.x} y1={opponentPosition.y} x2={meetingForecastPoint.x} y2={meetingForecastPoint.y} />
             <circle cx={meetingForecastPoint.x} cy={meetingForecastPoint.y} r="15" />
             <path d={`M ${meetingForecastPoint.x - 6} ${meetingForecastPoint.y - 6} L ${meetingForecastPoint.x + 6} ${meetingForecastPoint.y + 6} M ${meetingForecastPoint.x + 6} ${meetingForecastPoint.y - 6} L ${meetingForecastPoint.x - 6} ${meetingForecastPoint.y + 6}`} />
-            <text x={meetingForecastPoint.x + 20} y={meetingForecastPoint.y - 8}>予測ミート</text>
-            <text x={meetingForecastPoint.x + 20} y={meetingForecastPoint.y + 5}>約{meetingForecast.seconds}秒先</text>
           </g>
         ) : null}
 
-        <line
-          className="relative-gain-line"
-          x1={opponentPosition.x}
-          y1={opponentPosition.y}
-          x2={userPosition.x}
-          y2={userPosition.y}
-          markerStart="url(#gain-arrow)"
-          markerEnd="url(#gain-arrow)"
-        />
-
-        <Boat point={frame.opponent} heading={frame.opponent.heading} label="相手" variant="opponent" />
-        <Boat point={frame.user} heading={frame.user.heading} label="自艇" variant="user" />
+        <Boat position={opponent} heading={frame.opponent.heading} label="相手" variant="opponent" />
+        <Boat position={user} heading={frame.user.heading} label="自艇" variant="user" />
       </svg>
 
+      {(frame.blanket || meetingForecast) && (
+        <div className="course-notice">
+          {frame.blanket && <span>{frame.blanket.affected === "user" ? "自艇" : "相手"}が風の影で−{Math.round((1 - frame.blanket.speedMultiplier) * 100)}%</span>}
+          {meetingForecast && <span>予測ミートまで約{meetingForecast.seconds}秒</span>}
+        </div>
+      )}
       {comparisons.length > 0 ? (
         <div className="course-legend" aria-label="航跡の凡例">
-          <span><i className="legend-line legend-line--actual" />あなた</span>
+          <span><i className="legend-line legend-line--actual" />自艇</span>
+          <span><i className="legend-line" />相手</span>
           {comparisons.map((comparison) => (
             <span key={`${comparison.variant}-${comparison.label}`}>
-              <i className={`legend-line legend-line--${comparison.variant === "coach" ? "coach" : "hold"}`} />
+              <i className={`legend-line legend-line--${comparison.variant === "no-tack" ? "hold" : comparison.variant}`} />
               {comparison.label}
             </span>
           ))}

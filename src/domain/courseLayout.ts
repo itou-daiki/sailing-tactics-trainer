@@ -1,0 +1,57 @@
+import { DOWNWIND_MARK, MARK_REACH_RADIUS_PX, UPWIND_MARK, type Point } from "./simulation";
+
+// Uniform scale keeps heading, ladder rungs and the actual reach radius in
+// agreement. Fit only the tracks already sailed, never a predicted finish.
+export function layoutCourse(visible: Point[], mark: Point, boat: Point, rival: Point) {
+  const xs = visible.map(p => p.x);
+  const ys = visible.map(p => p.y);
+  const left = Math.min(mark.x - 175, ...xs);
+  const right = Math.max(mark.x + 175, ...xs);
+  const bottom = Math.min(DOWNWIND_MARK.y, ...ys);
+  const top = Math.max(UPWIND_MARK.y, ...ys);
+  const scale = Math.min(438 / (right - left), 378 / (top - bottom));
+  const project = ({ x, y }: Point) => ({
+    x: 275 + (x - (right + left) / 2) * scale,
+    y: 245 - (y - (top + bottom) / 2) * scale,
+  });
+  const target = project(mark);
+  const trail = visible.map(project);
+  const occupied = [{ ...target, w: 17, h: 17 }];
+  const place = (anchor: Point, side: number, w: number, h: number, label = false) => {
+    // Prefer a near, outward position. Keep labels off the track where possible.
+    let fallback: Point | undefined;
+    for (let radius = label ? 38 : 0; radius <= 200; radius += 10) {
+      for (const [dx, dy] of [[side, 0], [0, 1], [0, -1], [-side, 0],
+        [side, 1], [side, -1], [-side, 1], [-side, -1]]) {
+        const x = anchor.x + dx * radius;
+        const y = anchor.y + dy * radius;
+        if (x < w + 3 || x > 547 - w || y < h + 3 || y > 487 - h) continue;
+        if (occupied.some(p => Math.abs(x - p.x) < w + p.w + 3
+          && Math.abs(y - p.y) < h + p.h + 3)) continue;
+        fallback ??= { x, y };
+        if (label && trail.some(p => Math.abs(x - p.x) < w + 3 && Math.abs(y - p.y) < h + 3)) {
+          if (radius <= 60) continue;
+          return fallback;
+        }
+        return { x, y };
+      }
+    }
+    return fallback ?? anchor;
+  };
+  const locate = (point: Point, side: number) => {
+    const anchor = project(point);
+    const icon = place(anchor, side, 18, 18);
+    occupied.push({ ...icon, w: 18, h: 18 });
+    return { anchor, icon };
+  };
+  const side = boat.x >= rival.x ? 1 : -1;
+  const a = locate(boat, side);
+  const b = locate(rival, -side);
+  const label = place(a.icon, side, 29, 15, true);
+  occupied.push({ ...label, w: 29, h: 15 });
+  return {
+    project, target, radius: MARK_REACH_RADIUS_PX * scale,
+    user: { ...a, label },
+    opponent: { ...b, label: place(b.icon, -side, 29, 15, true) },
+  };
+}

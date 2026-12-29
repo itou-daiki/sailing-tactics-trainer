@@ -7,9 +7,12 @@ import {
   analyzeShiftTimingChoice,
   analyzeWinningRoute,
   evaluateManeuverPlan,
-  getFreeWindAngle,
   getFreeWindTimeline,
-  getRelativeGainDifferenceAtCommonTime,
+  getFreeWindAngle,
+  canManeuverAt,
+  compareRunsAt,
+  getRunLeads,
+  MANEUVER_INTERVAL,
   getWindDecisionSnapshot,
   parseFreeScenarioConfig,
   runFreeScenario,
@@ -33,6 +36,7 @@ import {
   createPracticeAttempt,
   getPracticeRecommendation,
   getPreviousRuns,
+  getComparableRuns,
   parsePracticeHistory,
   recordPracticeAttempt,
   type PracticeHistory,
@@ -252,7 +256,7 @@ const getExplanation = (
   opponentDecision?: OpponentDecision,
   blanket?: BlanketState,
 ) => {
-  const side = config.shiftAngle < 0 ? "左" : config.shiftAngle > 0 ? "右" : "左右どちらにも";
+  const side = config.shiftAngle < 0 ? "左" : "右";
   const action = config.leg === "upwind" ? "タック" : "ジャイブ";
   const timeline = getFreeWindTimeline(config);
   if (blanket) {
@@ -262,23 +266,14 @@ const getExplanation = (
       : `相手を見かけの風の後ろに置き、相手艇速を${speedLoss}%落としています。カバーだけに集中せず、マークへの角度も確認します。`;
   }
   if (opponentTackedAtMeeting) {
-    return `まだレイライン前です。相手はミートを約${opponentDecision?.secondsToMeeting ?? "数"}秒前に予測し、安全に完了できるうちにタックします。`;
+    return `相手は約${opponentDecision?.secondsToMeeting ?? "数"}秒先のミートを予測して${action}します。`;
   }
   if (opponentIsAvoiding) {
-    return `ミートまで約${opponentDecision?.secondsToMeeting ?? "数"}秒。相手は今からタックすると安全余地がないため、${config.leg === "upwind" ? "ベアして" : "さらに下って"}自艇の後ろを通ります。`;
+    return `ミートまで約${opponentDecision?.secondsToMeeting ?? "数"}秒。相手は今から${action}すると安全余地がないため、${config.leg === "upwind" ? "ベアして" : "さらに下って"}自艇の後ろを通ります。`;
   }
-  if (config.windPattern === "oscillating") {
-    const angle = getFreeWindAngle(time, config);
-    const earlierAngle = getFreeWindAngle(Math.max(0, time - 3), config);
-    const trend = angle - earlierAngle > 0.5
-      ? "右へ動いています"
-      : angle - earlierAngle < -0.5
-        ? "左へ動いています"
-        : "折り返し付近です";
-    if (Math.abs(angle) < 1.5) {
-      return `風は平均を通過中。${trend}。1回前の振れではなく、次にどちらへ動くかを見ます。`;
-    }
-    return `風は${angle > 0 ? "右" : "左"}${Math.abs(angle).toFixed(0)}°、${trend}。今のタック／ジャイブが有利側かを確認します。`;
+  if (config.shiftAngle === 0) return "風向は一定です。相手との距離とマークへの角度を見ます。";
+  if (config.windPattern === "oscillating" && time > timeline.shiftStart) {
+    return "いま返すと、相手やマークとの位置関係はどう変わる？";
   }
   if (time <= timeline.shiftStart) {
     return `まず${config.leverageBoatLengths}艇身の横の距離を確認。風が振れる前は、2艇の前後差はほぼありません。`;
@@ -390,7 +385,7 @@ function ManeuverPlan({
   const maneuverLabel = config.leg === "upwind" ? "タック" : "ジャイブ";
   const quarterCycle = timeline.peak - timeline.shiftStart;
   const shiftObserved = Math.min(timeline.shiftStart + 1, timeline.peak);
-  const cues = config.windPattern === "oscillating"
+  const cues = config.shiftAngle === 0 ? [] : config.windPattern === "oscillating"
     ? [
         { label: "最初の振れを確認", time: shiftObserved },
         { label: "最初の最大振れ", time: timeline.peak },
@@ -409,7 +404,7 @@ function ManeuverPlan({
       <legend>7　走る前のプラン</legend>
       <div className="free-plan__tape" aria-hidden="true">PLAN → DO → REVIEW</div>
       <h3>最初の{maneuverLabel}予定を選ぶ</h3>
-      <p>最初の予定は仮説です。走り始めた後は、何度も来る振れを見て、待つ／返すを判断します。</p>
+      <p>予定の時刻に自動では返りません。風と艇の位置を見て、自分で「今、{maneuverLabel}」を押します。</p>
       <div className="free-plan__cues" aria-label={`${maneuverLabel}予定の合図`}>
         {cues.map((cue) => (
           <button
@@ -425,7 +420,7 @@ function ManeuverPlan({
         ))}
       </div>
       <p className="free-plan__timing-note">
-        振れ始めで返すとヘダーを走る時間は短くなります。ただし、振れが小さいうちに{maneuverLabel}の艇速ロスを払います。最大まで待つと振れを確認できますが、待つ間はヘダーを走ります。
+        {config.shiftAngle === 0 ? "風は一定です。相手とマークの位置を手がかりにしましょう。" : "風向の変化と、返したときの減速を比べてみよう。"} 次の操作まで4秒空けます。
       </p>
       <div className="free-plan__range">
         <label htmlFor="free-plan-time">自分で時刻を調整</label>
@@ -526,18 +521,15 @@ function ShiftTimingComparison({
   const lead = Math.abs(onsetAdvantage);
   const leadLabel = lead < 0.05 ? "ほぼ0艇身" : `${lead.toFixed(1)}艇身`;
   const recommendation = analysis.recommendation === "hold"
-    ? "この振れは今の走りをリフトしています。早い／遅いを比べる前に、今のタックを続けます。"
+    ? "振れ始めは平均付近か、今の走りに有利な側です。返さず待つ場合も試してみましょう。"
     : analysis.recommendation === "close"
-      ? `差は${leadLabel}です。この海面ではほぼ互角です。風圧、波、相手、マーク位置を次の判断材料にします。`
+      ? `差は${leadLabel}です。相手とマークの位置も見比べてください。`
       : analysis.recommendation === "onset"
         ? `振れを確認してすぐ返す方が、${analysis.comparisonTime}秒時点で${leadLabel}前です。ヘダーを長く走らない利益が残りました。`
-        : `最大振れまで待つ方が、${analysis.comparisonTime}秒時点で${leadLabel}前です。今回は小さい振れで払う${maneuverLabel}ロスを、待つことで避けられました。`;
+        : `最大振れまで待つ方が、${analysis.comparisonTime}秒時点で${leadLabel}前です。どちらも1回返しています。操作後の位置関係を比べましょう。`;
   const actualChoice = actualTime === undefined
     ? null
-    : Math.abs(actualTime - analysis.onset.maneuverTime)
-        <= Math.abs(actualTime - analysis.peak.maneuverTime)
-      ? "onset"
-      : "peak";
+    : actualTime === analysis.onset.maneuverTime ? "onset" : actualTime === analysis.peak.maneuverTime ? "peak" : null;
 
   return (
     <section className="free-shift-timing" aria-labelledby="free-shift-timing-heading">
@@ -571,7 +563,7 @@ function ShiftTimingComparison({
               </dl>
               <div className="free-shift-timing__flags">
                 {isRecommended ? <span>この条件の候補</span> : null}
-                {isActual ? <span>今回に近い</span> : null}
+                {isActual ? <span>今回と同じ初回時刻</span> : null}
               </div>
               <button type="button" onClick={() => onPractice(trial.maneuverTime)}>
                 {label}予定で再走する
@@ -607,14 +599,14 @@ function PlanReview({
 }) {
   const review = evaluateManeuverPlan(plannedTime, maneuverTimes);
   const differenceLabel = review.delta === null
-    ? "予定を変更"
-    : review.rating === "on-plan"
+    ? "実行なし"
+    : review.delta === 0
       ? "予定どおり"
       : `${Math.abs(review.delta)}秒${review.delta < 0 ? "早い" : "遅い"}`;
   const explanation = review.rating === "not-executed"
     ? `今回は${maneuverLabel}しませんでした。予定を守らなかったこと自体ではなく、風・相手・マークのどれを見て変えたかが振り返りの中心です。`
     : review.rating === "on-plan"
-      ? "予定どおり動けました。ただし、予定を守れたことと、戦術的に有利だったことは別です。下の航跡とゲインで確かめます。"
+      ? "予定との差は1秒以内です。戦術的に有利だったかは、航跡と前後差で確かめます。"
       : `${review.actualTime}秒に実行し、予定から${differenceLabel}判断でした。予定を変えた合図を、風向・相手との横距離・マーク位置から1つ選んで説明してみましょう。`;
 
   return (
@@ -649,11 +641,14 @@ function describeConditions(config: FreeScenarioConfig) {
 }
 
 function PracticeProgress({
+  comparable, onCompare,
   saved,
   history,
   recommendation,
   onStartNext,
 }: {
+  comparable: ReturnType<typeof getComparableRuns>;
+  onCompare: (id: string, second: number) => void;
   saved: boolean;
   history: PracticeHistory;
   recommendation: PracticeRecommendation | null;
@@ -675,7 +670,7 @@ function PracticeProgress({
       <p className="run-conditions">今回　{describeConditions(current.config)}</p>
       <div className="free-practice-progress__current">
         <div>
-          <span>根拠ありの操作</span>
+          <span>根拠を確認</span>
           <strong>
             {current.maneuverCount === 0
               ? "操作なし"
@@ -712,6 +707,10 @@ function PracticeProgress({
                     ? "操作なし"
                     : `根拠あり ${attempt.supportedCallCount}/${attempt.maneuverCount}回`}
                   {!sameConditions && ` ｜ ${describeConditions(attempt.config)}`}
+                  {sameConditions && (comparable.some(c => c.runsAgo === runsAgo)
+                    ? <button type="button" className="history-compare" onClick={() => onCompare(`past-${runsAgo}`, 0)}>この走りと再生する ↑</button>
+                    : " ｜ 再現できる操作記録がないため要約のみ")}
+
                 </small>
               </li>
             ))}
@@ -726,7 +725,7 @@ function PracticeProgress({
           {recommendation.buttonLabel}
         </button>
       </div>
-      <small className="free-practice-progress__storage">{saved ? "この端末だけに直近8走まで保存します。" : "端末に保存できません。画面を離れると今回の記録は失われます。"}</small>
+      <small className="free-practice-progress__storage">{saved ? "条件・操作時刻・根拠をこの端末だけに直近8走まで保存します。" : "端末に保存できません。画面を離れると今回の記録は失われます。"}</small>
     </section>
   );
 }
@@ -783,7 +782,7 @@ const getWinningRouteCue = (
     ? "右へ動く風"
     : snapshot.windTrend === "left"
       ? "左へ動く風"
-      : "折り返し付近の風";
+      : "直近の変化が小さい風";
   if (firstRecommendedChange === undefined) {
     return `${decisionTime}秒は${windMovement}。ここでは小さな振れを追わず、次の変化とマークへの角度を待ちます。`;
   }
@@ -791,7 +790,7 @@ const getWinningRouteCue = (
     return `${decisionTime}秒は${windMovement}で、操作前は不利側。返して有利側へ移るのが最初の合図です。`;
   }
   if (analysis.current.markResult !== "reached" && analysis.recommended.markResult === "reached") {
-    return `${decisionTime}秒は${windMovement}で、操作前は風に対して有利側。それでも続けるとマークを外すため、ここは小さな振れよりレイラインへの進入角を優先して返します。`;
+    return `${decisionTime}秒は${windMovement}で、操作前は${snapshot.state === "neutral" ? "平均風向付近" : "風に対して有利側"}。この仮想走ではマークに到達しました。進入角の違いを海図で確認しましょう。`;
   }
   return `${decisionTime}秒は${windMovement}。風だけで決めず、マークへの角度と相手より前かを同時に確認します。`;
 };
@@ -813,8 +812,8 @@ function WinningRouteFeedback({
     ? "相手より前でマークに到達しました"
     : foundWin
       ? "相手より前でマークに到達できる操作例"
-      : "比較した中で最もよかった操作例";
-  const recommendedLabel = foundWin ? "相手より前になる仮想試走" : isAlreadyWinning ? "今回" : "最もよかった仮想試走";
+      : "別の操作を試す例";
+  const recommendedLabel = foundWin ? "相手より前になる仮想試走" : isAlreadyWinning ? "今回" : "比較用の仮想試走";
   const nextAction = isAlreadyWinning
     ? `次は画面の秒数を隠すつもりで、同じ風の合図から${maneuverLabel}を再現する。`
     : getWinningRouteFirstChange(analysis, maneuverLabel);
@@ -826,6 +825,7 @@ function WinningRouteFeedback({
         <h3 id="free-winning-route-heading">{heading}</h3>
         <span>{analysis.exploredRoutes} ROUTES</span>
       </div>
+      <p className="run-note">各走の終了時の相手差です。時刻をそろえた比較は海図で確認できます。</p>
       <div className="free-winning-route__score" aria-label="今回と推奨する仮想試走の比較">
         <div>
           <span>今回</span>
@@ -988,11 +988,13 @@ const getTrialPositionLabel = (
 };
 
 function ManeuverPointLab({
+  onCompare,
   reviews,
   leg,
   maneuverLabel,
   onJump,
 }: {
+  onCompare: (id: string, time: number) => void;
   reviews: ManeuverPointReview[];
   leg: CourseLeg;
   maneuverLabel: string;
@@ -1003,13 +1005,10 @@ function ManeuverPointLab({
     <section className="free-maneuver-lab" aria-labelledby="free-maneuver-lab-heading">
       <div className="section-kicker">POINT LOG / 全操作を点検</div>
       <h3 id="free-maneuver-lab-heading">すべての{maneuverLabel}を確認する</h3>
-      <p>操作時にコールした「風・相手・マーク」を同時刻の記録と照合し、さらに各操作だけを前後4秒へ動かします。BESTはこの3試走内の結果で、唯一の正解ではありません。</p>
+      <p>まず操作直前の記録と根拠を照合します。次に、その操作だけを4秒ずらした航跡を選んで比べます。</p>
       <ol>
         {reviews.map((review) => {
-          const trendLabel = review.windTrend === "right" ? "右へ変化中" : review.windTrend === "left" ? "左へ変化中" : "折り返し付近";
-          const bestTrial = review.trials.find((trial) => trial.offset === review.bestOffset)!;
-          const bestPosition = getTrialPositionLabel(review.time, bestTrial.maneuverTime, review.bestOffset === 0);
-          const bestLabel = bestPosition.endsWith("遅く") ? bestPosition.replace("遅く", "待つ") : bestPosition;
+          const trendLabel = review.windTrend === "right" ? "右へ変化中" : review.windTrend === "left" ? "左へ変化中" : "変化小";
           return (
             <li key={`${review.maneuverNumber}-${review.time}`}>
               <div className="free-maneuver-point__heading">
@@ -1017,7 +1016,7 @@ function ManeuverPointLab({
                 <strong>{review.time}秒｜{getManeuverPointCall(review, leg)}</strong>
               </div>
               <dl>
-                <div><dt>風</dt><dd>{getShiftLabel(Math.round(review.windAngle))}</dd></div>
+                <div><dt>風</dt><dd>{getShiftLabel(review.windAngle)}</dd></div>
                 <div><dt>変化</dt><dd>{trendLabel}</dd></div>
                 <div><dt>前 → 後</dt><dd>{review.tackBefore === "port" ? "ポート" : "スターボード"} → {review.tackAfter === "port" ? "ポート" : "スターボード"}</dd></div>
                 <div><dt>前回から</dt><dd>{review.secondsSincePrevious === null ? "最初" : `${review.secondsSincePrevious}秒`}</dd></div>
@@ -1041,20 +1040,25 @@ function ManeuverPointLab({
                   })}
                 </ul>
               </div>
-              <div className="free-maneuver-point__trials" aria-label={`${review.maneuverNumber}回目の${maneuverLabel}を前後4秒で比較`}>
-                {review.trials.map((trial) => (
-                  <span key={trial.offset} className={`${trial.offset === 0 ? "is-current " : ""}${trial.offset === review.bestOffset ? "is-best" : ""}`}>
-                    <small>{getTrialPositionLabel(review.time, trial.maneuverTime, trial.offset === 0)}</small>
-                    <strong>{trial.maneuverTime}秒</strong>
-                    <em>{getMarkResultLabel(trial.markResult)}｜{formatBoatDifference(trial.relativeGain)}</em>
-                  </span>
+              <div className="trial-list" aria-label={`${review.maneuverNumber}回目の${maneuverLabel}を前後4秒で比較`}>
+                {review.trials.map(trial => (
+                  <button key={trial.offset} type="button"
+                    onClick={() => trial.offset === 0 ? onJump(review.time)
+                      : onCompare(`point-${review.time}-${trial.offset}`, Math.min(review.time, trial.maneuverTime))}>
+                    <strong>{getTrialPositionLabel(review.time, trial.maneuverTime, trial.offset === 0)}・{trial.maneuverTime}秒</strong>
+                    <span>{getMarkResultLabel(trial.markResult)} {trial.endTime}秒</span>
+                    <small>終了時のマーク距離 {trial.markDistance.toFixed(1)}艇身 ／ 操作ロス {formatManeuverLoss(trial.maneuverLoss)}</small>
+                    <b>{trial.offset === 0 ? "判断時点を見る" : "海図で比べる"} ↑</b>
+                  </button>
                 ))}
               </div>
-              <p className="free-maneuver-point__call">3試走で最もよかったタイミング：<strong>{bestLabel}</strong></p>
+              {review.trials.length < 3 && (
+                <p className="free-maneuver-point__warning">開始前・終了時以降の操作や、操作間隔が4秒未満になる案は除外しています。</p>
+              )}
               {review.secondsSincePrevious !== null && review.secondsSincePrevious <= 5 ? (
                 <p className="free-maneuver-point__warning">回復直後の連続操作です。小さな振れを追い過ぎていないか確認します。</p>
               ) : null}
-              <button type="button" onClick={() => onJump(review.time)}>この操作からリプレイ</button>
+
             </li>
           );
         })}
@@ -1113,6 +1117,7 @@ function OpponentDecisionReview({
 }
 
 function FreeWindStrip({
+  phase,
   config,
   time,
   windAngles,
@@ -1120,9 +1125,11 @@ function FreeWindStrip({
   config: FreeScenarioConfig;
   time: number;
   windAngles: number[];
+  phase: FreePhase;
 }) {
   const angle = windAngles[time] ?? 0;
   const duration = Math.max(1, windAngles.length - 1);
+  const caption = phase === "playing" ? "ここまでの風向" : phase === "setup" ? "練習前の風向例" : "走行中の風向";
   const points = windAngles
     .map((value, index) => `${(index / duration) * 100},${24 - value * 1.05}`)
     .join(" ");
@@ -1130,11 +1137,11 @@ function FreeWindStrip({
     <section className="free-wind-strip" aria-label="現在の海面設定と風向">
       <div className="free-wind-strip__live">
         <span className="free-wind-arrow" style={{ transform: `rotate(${angle}deg)` }} aria-hidden="true">↑</span>
-        <span><small>現在の風</small><strong>{getShiftLabel(Math.round(angle))}</strong></span>
+        <span><small>現在の風</small><strong>{getShiftLabel(angle)}</strong></span>
       </div>
       <div className="free-wind-strip__graph">
-        <span>{getPatternLabel(config.windPattern)}</span>
-        <svg viewBox="0 0 100 48" preserveAspectRatio="none" role="img" aria-label="風向変化の予定線">
+        <span>{caption}</span>
+        <svg viewBox="0 0 100 48" preserveAspectRatio="none" role="img" aria-label={caption}>
           <line x1="0" y1="24" x2="100" y2="24" />
           <polyline points={points} />
           <line className="free-wind-cursor" x1={(time / duration) * 100} y1="2" x2={(time / duration) * 100} y2="46" />
@@ -1164,22 +1171,30 @@ function ShiftDecisionBar({
     ? "右へ動く"
     : snapshot.windTrend === "left"
       ? "左へ動く"
-      : "折り返し";
+      : "変化小";
   const stateLabel = snapshot.state === "neutral"
     ? "平均付近"
     : snapshot.state === "favored"
       ? config.leg === "upwind" ? "リフト側" : "風下へ向ける側"
       : config.leg === "upwind" ? "ヘダー側" : "横へ逃げる側";
-  const call = snapshot.state === "neutral"
-    ? "どの合図を待つ？"
-    : "返す前に、優先を1つ選ぶ";
+  const call = tack === "port" ? "ポート" : "スターボード";
+  const samples = Array.from({ length: Math.min(12, time) + 1 }, (_, i) => {
+    const second = Math.max(0, time - 12) + i;
+    return `${96 - 7.5 * (time - second)},${22 - getFreeWindAngle(second, config)}`;
+  });
   return (
     <section className={`free-decision-bar is-${snapshot.state}`} aria-label="現在のタックまたはジャイブ判断" aria-live="polite">
-      <span><small>WIND MOVE</small><strong>{trendLabel}</strong></span>
-      <i aria-hidden="true">→</i>
-      <span><small>NOW</small><strong>{stateLabel}</strong></span>
-      <i aria-hidden="true">→</i>
-      <span><small>CALL</small><strong>{call}</strong></span>
+      <span className="recent-wind">
+        <small>風向の推移</small>
+        <svg viewBox="0 0 100 44" role="img" aria-label={`${Math.max(0, time - 12)}秒から${time}秒の風向。上は右振れ、下は左振れ`}>
+          <path d="M 0 22 H 100" stroke="currentColor" strokeDasharray="4 4" />
+          <polyline points={samples.join(" ")} stroke="var(--suite-title)" strokeWidth="3" fill="none" />
+          <circle cx="96" cy={22 - snapshot.windAngle} r="4" fill="var(--signal)" />
+        </svg>
+      </span>
+      <span><small>直近1秒</small><strong>{getShiftLabel(snapshot.windAngle)}<br />{trendLabel}</strong></span>
+      <span><small>風に対して</small><strong>{stateLabel}</strong></span>
+      <span><small>艇の向き</small><strong>{call}</strong></span>
     </section>
   );
 }
@@ -1204,7 +1219,9 @@ function ManeuverReasonPrompt({
       </div>
       <div className="free-reason-prompt__choices">
         {MANEUVER_REASON_OPTIONS.map((option) => (
-          <button key={option.value} type="button" onClick={() => onChoose(option.value)}>
+          <button key={option.value} type="button" autoFocus={option.value === "wind"}
+            onKeyDown={event => { if (event.repeat) event.preventDefault(); }}
+            onClick={() => onChoose(option.value)}>
             <strong>{option.label}</strong>
             <small>{option.note}</small>
           </button>
@@ -1269,7 +1286,7 @@ function FreeSetup({
           type="range"
           min="-18"
           max="18"
-          step="2"
+          step="1"
           value={config.shiftAngle}
           aria-label="最大の風の振れ"
           onChange={(event) => onChange({ ...config, shiftAngle: Number(event.target.value) })}
@@ -1306,9 +1323,9 @@ function FreeSetup({
         <input
           id="free-leverage"
           type="range"
-          min="4"
-          max="20"
-          step="2"
+          min="2"
+          max="22"
+          step="1"
           value={config.leverageBoatLengths}
           aria-label="最初の横の距離"
           onChange={(event) => onChange({ ...config, leverageBoatLengths: Number(event.target.value) })}
@@ -1338,11 +1355,85 @@ function FreeSetup({
 
       <div className="free-start-note">
         <strong>マークまで何度でも操作できます。</strong>
-        <p>風が次に反対へ動いたら、もう一度、今の走りが有利かを判断します。リプレイは全操作を残します。</p>
+        <p>迷ったら一時停止。終了後は直前の風を見直し、同じ条件で別の時刻を試せます。</p>
       </div>
       <button type="button" className="primary-action" onClick={onStart}>
         この条件でシミュレーションを始める <span aria-hidden="true">→</span>
       </button>
+    </section>
+  );
+}
+
+interface ReferenceRun {
+  id: string;
+  label: string;
+  replay: FreeScenarioReplay;
+  calls?: ManeuverReasonCall[];
+}
+
+function RunComparison({
+  config, replay, reference, calls, onJump, time,
+}: {
+  config: FreeScenarioConfig;
+  replay: FreeScenarioReplay;
+  reference: ReferenceRun;
+  time: number;
+  calls: ManeuverReasonCall[];
+  onJump: (time: number) => void;
+}) {
+  const other = reference.replay;
+  const end = Math.min(replay.endTime, other.endTime);
+  const leads = useMemo(() => getRunLeads(config, replay, other), [config, replay, other]);
+  const widest = leads.reduce((best, value, i) => Math.abs(value) > Math.abs(leads[best]) ? i : best, 0);
+  const peak = Math.abs(leads[widest]);
+  const x = (second: number) => 6 + second / end * 288;
+  const y = (second: number) => 42 - 35 * leads[second] / Math.max(peak, 0.1);
+  const arrival = replay.markResult === "reached" && other.markResult === "reached"
+    ? replay.endTime - other.endTime : null;
+  const rows = [
+    { name: "今回", run: replay, reasons: calls },
+    { name: reference.label, run: other, reasons: reference.calls },
+  ];
+  return (
+    <section className="run-comparison" aria-label="同条件の2走の記録">
+      <h3>同じ海面で、どこから差がついた？</h3>
+      <p>今回と「{reference.label}」の自艇同士を、風に直交する破線を基準に比べます。マークまでの直線距離とは別です。</p>
+      <div className="lead-chart">
+        <span>＋ 今回が前</span><span>− 比較走が前</span>
+        <svg viewBox="0 0 300 84" role="img" aria-label={`0秒から${end}秒の前後差。最後は${formatBoatDifference(leads[end])}`}>
+          <path d="M 6 42 H 294" stroke="currentColor" strokeDasharray="4 3" />
+          <polyline points={leads.map((_, second) => `${x(second)},${y(second)}`).join(" ")}
+            stroke="var(--suite-title)" strokeWidth="2.5" fill="none" />
+          {time <= end && <>
+            <line x1={x(time)} x2={x(time)} y1="0" y2="84" stroke="var(--signal)" />
+            <circle cx={x(time)} cy={y(time)} r="4" fill="var(--signal)" />
+          </>}
+        </svg>
+        <span>0秒</span><span>{end}秒</span>
+      </div>
+      {peak >= 0.05 ? <button type="button" onClick={() => onJump(widest)}>
+        差が最大の{widest}秒へ（{formatBoatDifference(leads[widest])}）
+      </button> : <p>この区間の前後差は0.1艇身未満です。</p>}
+      {widest !== end && <button type="button" onClick={() => onJump(end)}>
+        共通の最終時刻へ（{end}秒）
+      </button>}
+      {rows.map(({ name, run, reasons }) => (
+        <div className="run-comparison__row" key={name}>
+          <strong>{name}　{getMarkResultLabel(run.markResult)}・{run.endTime}秒</strong>
+          <span>終了時のマーク距離 {run.markDistance.toFixed(1)}艇身 ／ 操作ロス {formatManeuverLoss(run.userManeuverLoss)}</span>
+          <div>
+            {run.userManeuverTimes.length === 0 ? "操作なし" : run.userManeuverTimes.map((second, index) => (
+              <button type="button" key={second} onClick={() => onJump(second)} disabled={second > replay.endTime}>
+                {second}秒{reasons && `・${getReasonLabel(reasons[index]?.reason ?? null)}`}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p>{arrival === null ? "両方が到達したときだけ、到達時間を比べます。"
+        : arrival === 0 ? "マーク到達は同時です。"
+          : `マーク到達は今回が${Math.abs(arrival)}秒${arrival < 0 ? "早い" : "遅い"}です。`}</p>
+      <p>操作した秒を選んで、その時の風と相手の位置を見ながら、なぜ待ったか、なぜ返したかを説明しよう。</p>
     </section>
   );
 }
@@ -1369,10 +1460,14 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [maneuverReasonCalls, setManeuverReasonCalls] = useState<ManeuverReasonCall[]>([]);
   const [reasonPromptTime, setReasonPromptTime] = useState<number | null>(null);
   const [resumeAfterReason, setResumeAfterReason] = useState(false);
+  const [referenceId, setReferenceId] = useState<string | null>(null);
   const [historySaved, setHistorySaved] = useState(true);
   const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(readPracticeHistory);
   const [runId, setRunId] = useState(0);
   const courseRef = useRef<HTMLDivElement>(null);
+  const lastPress = useRef<{ x: number; y: number; time: number } | null>(null);
+  const pauseButton = useRef<HTMLButtonElement>(null);
+  const tackButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (phase !== "setup") courseRef.current?.scrollIntoView({ block: "start" });
   }, [phase, runId]);
@@ -1384,15 +1479,15 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const setupReplay = useMemo(() => runFreeScenario(draftConfig, []), [draftConfig]);
   const baseline = useMemo(() => runFreeScenario(activeConfig, []), [activeConfig]);
   const maneuverReviews = useMemo(
-    () => analyzeManeuverPoints(activeConfig, userManeuverTimes, maneuverReasonCalls),
-    [activeConfig, maneuverReasonCalls, userManeuverTimes],
+    () => phase === "replay" ? analyzeManeuverPoints(activeConfig, userManeuverTimes, maneuverReasonCalls) : [],
+    [activeConfig, maneuverReasonCalls, userManeuverTimes, phase],
   );
   const winningRouteAnalysis = useMemo(
     () => phase === "replay" ? analyzeWinningRoute(activeConfig, userManeuverTimes) : null,
     [activeConfig, phase, userManeuverTimes],
   );
   const shiftTimingAnalysis = useMemo(
-    () => phase === "replay" ? analyzeShiftTimingChoice(activeConfig) : null,
+    () => phase === "replay" && activeConfig.shiftAngle !== 0 ? analyzeShiftTimingChoice(activeConfig) : null,
     [activeConfig, phase],
   );
   const winningRouteReplay = useMemo(() => {
@@ -1408,21 +1503,45 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     () => getPracticeRecommendation(practiceHistory),
     [practiceHistory],
   );
-  const comparisons = useMemo<CourseComparison[]>(
-    () => phase === "replay"
-      ? [
-          { replay: baseline, variant: "no-tack", label: "自艇操作なし" } as CourseComparison,
-          ...(winningRouteReplay
-            ? [{
-                replay: winningRouteReplay,
-                variant: "coach" as const,
-                label: winningRouteAnalysis?.status === "win-found" ? "相手より前になる仮想航跡" : "改善案の仮想航跡",
-              }]
-            : []),
-        ]
-      : [],
-    [baseline, phase, winningRouteAnalysis?.status, winningRouteReplay],
-  );
+  const previousRuns = useMemo(() => phase === "replay" ? getComparableRuns(practiceHistory) : [],
+    [phase, practiceHistory]);
+  const references = useMemo<ReferenceRun[]>(() => {
+    if (phase !== "replay") return [];
+    const options: ReferenceRun[] = previousRuns.map(({ runsAgo, replay, calls }) => ({
+      id: `past-${runsAgo}`, label: `${runsAgo}走前`, replay, calls,
+    }));
+    for (const point of maneuverReviews) {
+      for (const trial of point.trials) {
+        if (trial.offset === 0) continue;
+        options.push({
+          id: `point-${point.time}-${trial.offset}`,
+          label: `${point.maneuverNumber}回目を4秒${trial.offset < 0 ? "早く" : "遅く"}`,
+          replay: runFreeScenario(activeConfig, trial.maneuverTimes),
+        });
+      }
+    }
+    if (userManeuverTimes.length) options.push({ id: "hold", label: "操作なし", replay: baseline });
+    if (winningRouteReplay) options.push({ id: "example", label: "操作例", replay: winningRouteReplay });
+    return options;
+  }, [phase, previousRuns, maneuverReviews, activeConfig, userManeuverTimes, baseline, winningRouteReplay]);
+  const reference = referenceId === "none" ? undefined
+    : references.find(option => option.id === referenceId) ?? references[0];
+  const comparisons: CourseComparison[] = reference
+    ? [{ replay: reference.replay, variant: "reference", label: reference.label }] : [];
+  const difference = reference && compareRunsAt(activeConfig, replay, reference.replay, time);
+  const decision = maneuverReviews.find(point => point.time === time);
+  const referenceCall = reference?.calls?.find(call => call.time === time);
+  const sliderRef = useRef<HTMLInputElement>(null);
+  const jump = (second: number) => {
+    setIsReplayPlaying(false);
+    setTime(Math.min(second, replay.endTime));
+    courseRef.current?.scrollIntoView({ block: "start" });
+    sliderRef.current?.focus({ preventScroll: true });
+  };
+  const compare = (id: string, second: number) => {
+    setReferenceId(id);
+    jump(second);
+  };
 
   useEffect(() => {
     if (phase !== "playing" || isPaused) return;
@@ -1430,7 +1549,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
       setPhase("replay");
       return;
     }
-    const timer = window.setTimeout(() => setTime((current) => current + 1), 720 / liveSpeed);
+    const timer = window.setTimeout(() => setTime((current) => current + 1), 1000 / liveSpeed);
     return () => window.clearTimeout(timer);
   }, [isPaused, liveSpeed, phase, replay.endTime, time, runId]);
 
@@ -1442,7 +1561,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     }
     const timer = window.setTimeout(
       () => setTime((current) => Math.min(replay.endTime, current + 1)),
-      560 / replaySpeed,
+      1000 / replaySpeed,
     );
     return () => window.clearTimeout(timer);
   }, [isReplayPlaying, phase, replay.endTime, replaySpeed, time]);
@@ -1467,6 +1586,8 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const start = (config = draftConfig, plannedTime = draftPlannedTime) => {
     setRunId((id) => id + 1);
     recordedRunId.current = null;
+    setReferenceId(null);
+    lastPress.current = null;
     setActiveConfig({ ...config });
     setActivePlannedTime(plannedTime);
     setTime(0);
@@ -1480,15 +1601,14 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   };
 
   const requestManeuver = () => {
-    const lastTime = userManeuverTimes[userManeuverTimes.length - 1] ?? -10;
-    if (time < 1 || time - lastTime < 4) return;
+    if (!canManeuver || reasonPromptTime !== null) return;
     setReasonPromptTime(time);
     setResumeAfterReason(!isPaused);
     setIsPaused(true);
   };
 
   const maneuverWithReason = (reason: ManeuverReason) => {
-    if (reasonPromptTime === null) return;
+    if (!canManeuver || reasonPromptTime === null) return;
     // React state arrays are replaced rather than mutated so rapid consecutive
     // calls retain both the maneuver time and its declared reason.
     // Source: https://react.dev/learn/updating-arrays-in-state
@@ -1533,37 +1653,39 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const displayConfig = phase === "setup" ? draftConfig : activeConfig;
   const displayReplay = phase === "setup" ? setupReplay : replay;
   const displayTime = phase === "setup" ? 0 : time;
-  const currentFrame = displayReplay.frames[displayTime];
+  // On a decision second show the same scene that was paused for the call.
+  const observed = useMemo(() => decision
+    ? runFreeScenario(activeConfig, userManeuverTimes.slice(0, decision.maneuverNumber - 1))
+    : displayReplay, [decision, activeConfig, userManeuverTimes, displayReplay]);
+  const currentFrame = observed.frames[displayTime];
   const gain = currentFrame.relativeGain / BOAT_LENGTH_PX;
-  const commonTimeComparison = getRelativeGainDifferenceAtCommonTime(replay, baseline);
-  const choiceGain = commonTimeComparison.difference;
   const maneuverLabel = activeConfig.leg === "upwind" ? "タック" : "ジャイブ";
-  const lastManeuverTime = userManeuverTimes[userManeuverTimes.length - 1] ?? -10;
-  const canManeuver = phase === "playing" && time >= 1 && time - lastManeuverTime >= 4;
-  const windAngles = displayReplay.frames.map((frame) => frame.windAngle);
-  const opponentIsAvoiding = displayReplay.events.some((event) =>
+  const lastManeuverTime = userManeuverTimes.at(-1);
+  const canManeuver = phase === "playing" && time < replay.endTime && canManeuverAt(time, lastManeuverTime);
+  const windAngles = displayReplay.frames.slice(0, phase === "playing" ? time + 1 : undefined).map(frame => frame.windAngle);
+  const opponentIsAvoiding = observed.events.some((event) =>
     event.kind === "avoid" && displayTime >= event.time && displayTime <= event.time + 2
   );
-  const opponentTackedAtMeeting = displayReplay.events.some((event) =>
+  const opponentTackedAtMeeting = observed.events.some((event) =>
     event.kind === "opponent-tack"
       && event.label.includes("ミート前")
       && displayTime === event.time
   );
-  const currentOpponentDecision = displayReplay.opponentDecisions.find((decision) =>
+  const currentOpponentDecision = observed.opponentDecisions.find((decision) =>
     displayTime >= decision.time
       && displayTime <= decision.time + (decision.action === "duck" ? 2 : 0)
   );
-  const replayOpponentDecision = [...replay.opponentDecisions]
+  const replayOpponentDecision = [...observed.opponentDecisions]
     .reverse()
-    .find((decision) => decision.time <= time) ?? replay.opponentDecisions[0];
-  const meetingForecast = displayReplay.opponentDecisions.find((decision) =>
+    .find((decision) => decision.time <= time);
+  const meetingForecast = observed.opponentDecisions.find((decision) =>
     decision.time === displayTime
   );
   const currentExplanation = getExplanation(
     displayTime,
     displayConfig,
     gain,
-    userManeuverTimes.length,
+    observed.userManeuverTimes.filter(t => t <= displayTime).length,
     opponentIsAvoiding,
     opponentTackedAtMeeting,
     currentOpponentDecision,
@@ -1592,13 +1714,31 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
         <p>操作ボタンを押すと時計が止まります。風・相手・マークのどれを見たか選ぶと、その時刻に艇を返します。</p>
       </section>
 
-      <FreeWindStrip config={displayConfig} time={displayTime} windAngles={windAngles} />
+      <FreeWindStrip phase={phase} config={displayConfig} time={displayTime} windAngles={windAngles} />
 
       <div className="free-workspace">
         <div className="free-workspace__course" ref={courseRef}>
           {phase !== "setup" ? (
             <ShiftDecisionBar config={displayConfig} time={displayTime} tack={currentFrame.user.tack} />
           ) : null}
+          {phase === "replay" && (
+            <label className="compare-picker">
+              比較する航跡
+              <select value={reference?.id ?? "none"} onChange={event => {
+                const id = event.target.value;
+                const other = references.find(item => item.id === id);
+                setReferenceId(id);
+                setIsReplayPlaying(false);
+                if (other) setTime(Math.min(time, other.replay.endTime));
+              }}>
+                <option value="none">今回だけを見る</option>
+                {references.map(option => (
+                  <option key={option.id} value={option.id}>{option.label}{option.calls &&
+                    (option.calls.length ? `（初回${option.calls[0].time}秒）` : "（操作なし）")}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <CourseBoard
             frame={currentFrame}
             replay={displayReplay}
@@ -1610,16 +1750,80 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
             } : undefined}
           />
 
+          {phase === "replay" && (
+            <div className="chart-controls">
+              {reference && (
+                <div className="chart-delta">
+                  {difference ? <>
+                    <strong>{time}秒　{Math.abs(difference.lead) < 0.05 ? "自艇同士の前後差なし"
+                      : `今回の艇が${Math.abs(difference.lead).toFixed(1)}艇身${difference.lead > 0 ? "前" : "後ろ"}`}</strong>
+                    <span>操作ロス　今回 {formatManeuverLoss(difference.loss)} ／ 比較 {formatManeuverLoss(difference.referenceLoss)}</span>
+                  </> : (
+                    <button type="button" onClick={() => jump(reference.replay.endTime)}>
+                      比較走は{reference.replay.endTime}秒で終了。そこまで戻る
+                    </button>
+                  )}
+                </div>
+              )}
+              <input
+                ref={sliderRef}
+                className="timeline-slider"
+                type="range"
+                min="0"
+                max={replay.endTime}
+                step="1"
+                value={time}
+                aria-label="SHIFT LABのリプレイ時刻"
+                onChange={(event) => {
+                  setIsReplayPlaying(false);
+                  setTime(Number(event.target.value));
+                }}
+              />
+              <ReplayTransport
+                time={time}
+                endTime={replay.endTime}
+                isPlaying={isReplayPlaying}
+                speed={replaySpeed}
+                onToggle={toggleReplay}
+                onStep={stepReplay}
+                onSpeedChange={setReplaySpeed}
+              />
+              {(decision || referenceCall) && (
+                <p className="decision-caption">
+                  {time}秒の判断　{decision ? `今回の操作直前「${getReasonLabel(decision.declaredReason)}」` : "今回は維持"}
+                  {referenceCall && ` ／ ${reference?.label}「${getReasonLabel(referenceCall.reason)}」`}
+                </p>
+              )}
+            </div>
+          )}
+
           {phase === "playing" ? (
-            <div className="action-dock free-action-dock">
+            <div className="action-dock free-action-dock" onClickCapture={event => {
+              // A second tap can hit a reason button that replaced the tack
+              // button under the pointer. Keyboard activations have detail 0.
+              if (!event.detail) return;
+              const last = lastPress.current;
+              if (last && event.timeStamp - last.time < 500
+                && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 24) {
+                event.stopPropagation();
+                return;
+              }
+              lastPress.current = event.target instanceof Element
+                && event.target.closest(".tack-action, .free-reason-prompt")
+                ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
+            }}>
               {reasonPromptTime !== null ? (
                 <ManeuverReasonPrompt
                   time={reasonPromptTime}
                   maneuverLabel={maneuverLabel}
-                  onChoose={maneuverWithReason}
+                  onChoose={reason => {
+                    maneuverWithReason(reason);
+                    requestAnimationFrame(() => pauseButton.current?.focus({ preventScroll: true }));
+                  }}
                   onCancel={() => {
                     setReasonPromptTime(null);
                     setIsPaused(!resumeAfterReason);
+                    requestAnimationFrame(() => tackButton.current?.focus({ preventScroll: true }));
                     setResumeAfterReason(false);
                   }}
                 />
@@ -1628,12 +1832,13 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 <strong>{time}</strong><span>秒</span>
                 <p>{reasonPromptTime !== null ? (resumeAfterReason ? "根拠を選ぶと同じ時刻から再開します。" : "根拠を選んだ後、「再開」を押してください。") : isPaused ? `停止中。${currentExplanation}` : currentExplanation}</p>
               </div>
-              <button type="button" className="pause-action" onClick={() => setIsPaused((current) => !current)} disabled={reasonPromptTime !== null}>
+              <button type="button" ref={pauseButton} className="pause-action" onClick={() => setIsPaused((current) => !current)} disabled={reasonPromptTime !== null}>
                 {isPaused ? "再開" : "一時停止"}
               </button>
-              <button type="button" className="tack-action" onClick={requestManeuver} disabled={!canManeuver || reasonPromptTime !== null}>
+              <button type="button" ref={tackButton} className="tack-action" onClick={requestManeuver} disabled={!canManeuver || reasonPromptTime !== null}>
                 <span>今、{maneuverLabel}</span>
-                <small>根拠をコール → 実行</small>
+                <small>{!canManeuver && lastManeuverTime !== undefined
+                  ? `あと${Math.max(0, lastManeuverTime + MANEUVER_INTERVAL - time)}秒で操作可` : "根拠をコール → 実行"}</small>
               </button>
               <button type="button" className="text-action" onClick={changeConditions}>中止して条件を変える</button>
             </div>
@@ -1658,7 +1863,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
               <h2 id="free-watch-heading">自艇と相手艇の差を確認する</h2>
               <p>{currentExplanation}</p>
               <dl className="free-live-data">
-                <div><dt>相手との差</dt><dd>{gain >= 0 ? "+" : ""}{gain.toFixed(1)}艇身</dd></div>
+                <div><dt>相手との差</dt><dd>{formatBoatDifference(gain)}</dd></div>
                 <div><dt>現在の横距離</dt><dd>{(currentFrame.leverage / BOAT_LENGTH_PX).toFixed(1)}艇身</dd></div>
                 <div><dt>操作回数</dt><dd>{userManeuverTimes.length}回</dd></div>
                 <div><dt>相手の状態</dt><dd>{opponentTackedAtMeeting ? "ミート前にタック" : opponentIsAvoiding ? "ベア中" : `${replay.opponentManeuverTimes.filter((eventTime) => eventTime <= time).length}回操作`}</dd></div>
@@ -1692,7 +1897,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
               <button type="button" className="secondary-action free-reset-action" onClick={() => start(activeConfig, activePlannedTime)}>
                 同じ条件で最初から
               </button>
-              <div className="section-kicker">COMPARE / 操作なしと比べる</div>
+              <div className="section-kicker">REVIEW / 今回の走り</div>
               <h2 id="free-replay-heading">操作の結果を確認する</h2>
               <div className={`free-mark-result free-mark-result--${replay.markResult}`}>
                 <span>{replay.markResult === "reached" ? "MARK REACHED" : replay.markResult === "missed" ? "MARK MISSED" : "TIME LIMIT"}</span>
@@ -1705,31 +1910,21 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 </strong>
                 <small>{replay.endTime}秒　｜　マークとの距離 {replay.markDistance.toFixed(1)}艇身</small>
               </div>
-              <div className="free-result-number">
-                <span>{commonTimeComparison.time}秒時点の<br />自艇操作なしとの差</span>
-                <strong className={choiceGain >= 0 ? "gain-positive" : "gain-negative"}>
-                  {formatBoatDifference(choiceGain)}
-                </strong>
-              </div>
-              <p className="free-result-explanation">
-                {userManeuverTimes.length === 0
-                  ? `今回は${maneuverLabel}しませんでした。次は風向か相手の位置を合図に操作し、同じ条件で差を比べましょう。`
-                  : Math.abs(choiceGain) < 0.3
-                    ? "今回の操作では、自艇を操作しない場合とほぼ同じ結果でした。タイミングを前後へ動かして比べましょう。"
-                  : choiceGain > 0
-                    ? `今回の${maneuverLabel}により、同じ時刻の操作なし航跡より前にいました。艇速ロスを払っても残ったゲインです。`
-                    : `今回の${maneuverLabel}では、同じ時刻の操作なし航跡より後ろでした。風の戻りと艇速ロスを時間軸で確認します。`}
-              </p>
+              {!historySaved && <p role="status">端末に保存できません。この画面では続けて比較できます。</p>}
+              {reference && <RunComparison time={time} config={activeConfig} replay={replay} reference={reference}
+                calls={maneuverReasonCalls} onJump={jump} />}
+              {userManeuverTimes.length === 0 && (
+                <p className="run-note">今回は操作なし。次は風か艇の位置を合図に、同じ条件で一度返してみよう。</p>
+              )}
+              <ManeuverPointLab reviews={maneuverReviews} leg={activeConfig.leg}
+                maneuverLabel={maneuverLabel} onJump={jump} onCompare={compare} />
 
               {winningRouteAnalysis ? (
                 <WinningRouteFeedback
                   analysis={winningRouteAnalysis}
                   config={activeConfig}
                   maneuverLabel={maneuverLabel}
-                  onJump={(pointTime) => {
-                    setIsReplayPlaying(false);
-                    setTime(Math.min(replay.endTime, pointTime));
-                  }}
+                  onJump={second => compare(winningRouteReplay ? "example" : "none", second)}
                 />
               ) : null}
 
@@ -1750,38 +1945,13 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 />
               ) : null}
 
-              <input
-                className="timeline-slider"
-                type="range"
-                min="0"
-                max={replay.endTime}
-                step="1"
-                value={time}
-                aria-label="SHIFT LABのリプレイ時刻"
-                onChange={(event) => {
-                  setIsReplayPlaying(false);
-                  setTime(Number(event.target.value));
-                }}
-              />
-              <ReplayTransport
-                time={time}
-                endTime={replay.endTime}
-                isPlaying={isReplayPlaying}
-                speed={replaySpeed}
-                onToggle={toggleReplay}
-                onStep={stepReplay}
-                onSpeedChange={setReplaySpeed}
-              />
               <div className="event-strip" aria-label="重要な出来事">
                 {replay.events.map((event, index) => (
                   <button
                     key={`${event.kind}-${event.time}-${index}`}
                     type="button"
                     className={time === event.time ? "event-chip event-chip--active" : "event-chip"}
-                    onClick={() => {
-                      setIsReplayPlaying(false);
-                      setTime(event.time);
-                    }}
+                    onClick={() => jump(event.time)}
                   >
                     <span>{event.time}秒</span>{event.label}
                   </button>
@@ -1805,18 +1975,11 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 <span className="coach-note__tape">この時点</span>
                 <p>{currentExplanation}</p>
               </div>
-              <ManeuverPointLab
-                reviews={maneuverReviews}
-                leg={activeConfig.leg}
-                maneuverLabel={maneuverLabel}
-                onJump={(pointTime) => {
-                  setIsReplayPlaying(false);
-                  setTime(pointTime);
-                }}
-              />
               <PracticeProgress
                 saved={historySaved}
                 history={practiceHistory}
+                comparable={previousRuns}
+                onCompare={compare}
                 recommendation={practiceRecommendation}
                 onStartNext={startRecommendedPractice}
               />

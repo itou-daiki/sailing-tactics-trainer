@@ -140,14 +140,14 @@ describe("フリーシミュレーション", () => {
     });
   });
 
-  it("前後4秒の仮想操作は隣の操作を追い越したり同時刻へ潰したりしない", () => {
+  it("実走で不可能な前後4秒の仮想操作を1秒間隔に丸めて提示しない", () => {
     const reviews = analyzeManeuverPoints(
       config({ windPattern: "oscillating", opponentMode: "hold" }),
       [8, 12],
     );
 
-    expect(reviews[0].trials.find((trial) => trial.offset === 4)?.maneuverTimes).toEqual([11, 12]);
-    expect(reviews[1].trials.find((trial) => trial.offset === -4)?.maneuverTimes).toEqual([8, 9]);
+    expect(reviews[0].trials.map(t => t.maneuverTimes)).toEqual([[4, 12], [8, 12]]);
+    expect(reviews[1].trials.map(t => t.maneuverTimes)).toEqual([[8, 12], [8, 16]]);
   });
 
   it("振れが平均へ戻る設定と、振れたままの設定を作れる", () => {

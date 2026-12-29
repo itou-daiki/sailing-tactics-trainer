@@ -15,6 +15,12 @@ import {
 } from "./simulation";
 
 export const FREE_SCENARIO_MAX_DURATION = 120;
+export const MANEUVER_INTERVAL = 4;
+
+export function canManeuverAt(time: number, previous?: number) {
+  return Number.isInteger(time) && time >= 1 && time < FREE_SCENARIO_MAX_DURATION
+    && (previous === undefined || time - previous >= MANEUVER_INTERVAL);
+}
 
 export type CourseLeg = "upwind" | "downwind";
 export type WindPattern = "oscillating" | "hold" | "return" | "return-past";
@@ -550,7 +556,10 @@ export function runFreeScenario(
   config: FreeScenarioConfig,
   requestedUserManeuverTimes: number[],
 ): FreeScenarioReplay {
-  const userManeuverTimes = normalizeManeuverTimes(requestedUserManeuverTimes);
+  const userManeuverTimes: number[] = [];
+  for (const time of normalizeManeuverTimes(requestedUserManeuverTimes)) {
+    if (canManeuverAt(time, userManeuverTimes.at(-1))) userManeuverTimes.push(time);
+  }
   const scheduledOpponentManeuverTimes = getOpponentManeuverTimes(config, userManeuverTimes);
   const opponentManeuverTimes: number[] = [];
   const opponentLaylineTackTimes = new Set<number>();
@@ -581,6 +590,14 @@ export function runFreeScenario(
 
   for (let time = 0; time <= FREE_SCENARIO_MAX_DURATION; time += 1) {
     const windAngle = getFreeWindAngle(time, config);
+    const reached = getMarkDistance(userPosition, config.leg) <= MARK_REACH_RADIUS_PX;
+    const crossed = config.leg === "upwind" ? userPosition.y >= mark.y : userPosition.y <= mark.y;
+    const finished = reached || crossed || time === FREE_SCENARIO_MAX_DURATION;
+    if (finished) {
+      markResult = reached ? "reached" : crossed ? "missed" : "timeout";
+      // At the terminal position there is no next second to sail.
+      while ((userManeuverTimes.at(-1) ?? -1) >= time) userManeuverTimes.pop();
+    }
     const userTack = getTack(time, userManeuverTimes);
     if (!stoppedOpponentState
       && getMarkDistance(opponentPosition, config.leg) <= MARK_REACH_RADIUS_PX) {
@@ -732,18 +749,7 @@ export function runFreeScenario(
       ...(blanket ? { blanket } : {}),
     });
 
-    const markDistance = getMarkDistance(userPosition, config.leg);
-    const crossedMarkLine = config.leg === "upwind"
-      ? userPosition.y >= mark.y
-      : userPosition.y <= mark.y;
-    if (markDistance <= MARK_REACH_RADIUS_PX) {
-      markResult = "reached";
-      break;
-    }
-    if (crossedMarkLine) {
-      markResult = markDistance <= MARK_REACH_RADIUS_PX ? "reached" : "missed";
-      break;
-    }
+    if (finished) break;
 
     userManeuverLoss += baseSpeed - userCleanSpeed;
     if (!opponentReachedMark) opponentManeuverLoss += baseSpeed - opponentCleanSpeed;
@@ -798,7 +804,7 @@ export function runFreeScenario(
     });
   }
 
-  if (config.windPattern !== "hold" && config.windPattern !== "oscillating") {
+  if (config.shiftAngle !== 0 && config.windPattern !== "hold" && config.windPattern !== "oscillating") {
     events.push({ time: windTimeline.returnStart, kind: "return", label: "風が戻り始める" });
     events.push({
       time: windTimeline.returnEnd,
@@ -872,7 +878,7 @@ export function runFreeScenario(
 
   return {
     frames,
-    events,
+    events: events.filter(event => event.time <= finalFrame.time),
     userManeuverTimes,
     opponentManeuverTimes,
     userManeuverLoss: userManeuverLoss / BOAT_LENGTH_PX,
@@ -889,6 +895,45 @@ export function runFreeScenario(
     markResult,
     markDistance: getMarkDistance(finalFrame.user, config.leg) / BOAT_LENGTH_PX,
     opponentDecisions,
+  };
+}
+
+// Compare the two helms directly. Each run's opponent may have reacted
+// differently, so subtracting the two leads over the opponent would be wrong.
+function runLead(config: FreeScenarioConfig, a: Frame, b: Frame) {
+  return getLegRelativeGain(a.user, b.user, a.windAngle, config.leg) / BOAT_LENGTH_PX || 0;
+}
+
+export function getRunLeads(
+  config: FreeScenarioConfig,
+  current: FreeScenarioReplay,
+  reference: FreeScenarioReplay,
+) {
+  return current.frames.slice(0, reference.frames.length)
+    .map((frame, i) => runLead(config, frame, reference.frames[i]));
+}
+
+export function compareRunsAt(
+  config: FreeScenarioConfig,
+  current: FreeScenarioReplay,
+  reference: FreeScenarioReplay,
+  time: number,
+) {
+  const a = current.frames[time];
+  const b = reference.frames[time];
+  if (!a || !b) return null;
+  const lossUntil = (times: number[]) => {
+    const base = getSpeed(0, [], config.leg);
+    let loss = 0;
+    for (let second = 0; second < time; second += 1) {
+      loss += base - getSpeed(second, times, config.leg);
+    }
+    return loss / BOAT_LENGTH_PX;
+  };
+  return {
+    lead: runLead(config, a, b),
+    loss: lossUntil(current.userManeuverTimes),
+    referenceLoss: lossUntil(reference.userManeuverTimes),
   };
 }
 
@@ -918,38 +963,43 @@ const compareTimingTrials = (left: TimingTrial, right: TimingTrial) => {
   if (left.markResult !== "reached" && Math.abs(left.markDistance - right.markDistance) >= 0.1) {
     return left.markDistance - right.markDistance;
   }
-  if (Math.abs(left.relativeGain - right.relativeGain) >= 0.1) {
+  if (left.endTime === right.endTime && Math.abs(left.relativeGain - right.relativeGain) >= 0.1) {
     return right.relativeGain - left.relativeGain;
   }
   return Math.abs(left.offset) - Math.abs(right.offset);
 };
 
+// A timing trial changes only the requested times. Do not silently round an
+// impossible plan to the next second, or discard another action on early finish.
+function timingTrials(config: FreeScenarioConfig, times: number[], selected?: number): TimingTrial[] {
+  const offsets: TimingOffset[] = [-4, 0, 4];
+  return offsets.flatMap(offset => {
+    const schedule = times.map((time, index) =>
+      selected === undefined || selected === index ? time + offset : time
+    );
+    if (!schedule.every((time, i) => canManeuverAt(time, schedule[i - 1]))) return [];
+    const trial = runFreeScenario(config, schedule);
+    if (trial.userManeuverTimes.length !== schedule.length) return [];
+    return [{
+      offset,
+      maneuverTime: schedule[selected ?? 0],
+      maneuverTimes: schedule,
+      markResult: trial.markResult,
+      endTime: trial.endTime,
+      markDistance: trial.markDistance,
+      relativeGain: trial.finalRelativeGain,
+      maneuverLoss: trial.userManeuverLoss,
+    }];
+  });
+}
+
 export function analyzeFirstManeuverTiming(
   config: FreeScenarioConfig,
   userManeuverTimes: number[],
 ): TimingAnalysis | null {
-  const normalizedTimes = normalizeManeuverTimes(userManeuverTimes);
-  const firstManeuverTime = normalizedTimes[0];
-  if (firstManeuverTime === undefined) return null;
-
-  const offsets: TimingOffset[] = [-4, 0, 4];
-  const trials = offsets.map((offset): TimingTrial => {
-    const maneuverTimes = normalizeManeuverTimes(
-      normalizedTimes.map((time) => clamp(time + offset, 1, FREE_SCENARIO_MAX_DURATION)),
-    );
-    const maneuverTime = maneuverTimes[0];
-    const replay = runFreeScenario(config, maneuverTimes);
-    return {
-      offset,
-      maneuverTime,
-      maneuverTimes,
-      markResult: replay.markResult,
-      endTime: replay.endTime,
-      markDistance: replay.markDistance,
-      relativeGain: replay.finalRelativeGain,
-      maneuverLoss: replay.userManeuverLoss,
-    };
-  });
+  const normalizedTimes = runFreeScenario(config, userManeuverTimes).userManeuverTimes;
+  if (normalizedTimes.length === 0) return null;
+  const trials = timingTrials(config, normalizedTimes);
   const bestTrial = [...trials].sort(compareTimingTrials)[0];
 
   return { bestOffset: bestTrial.offset, trials };
@@ -1040,9 +1090,11 @@ export function analyzeManeuverPoints(
   userManeuverTimes: number[],
   reasonCalls: ManeuverReasonCall[] = [],
 ): ManeuverPointReview[] {
-  const normalizedTimes = normalizeManeuverTimes(userManeuverTimes);
-  const replay = runFreeScenario(config, normalizedTimes);
+  const normalizedTimes = runFreeScenario(config, userManeuverTimes).userManeuverTimes;
   return normalizedTimes.map((time, index) => {
+    // Recreate exactly the frame visible while the reason prompt was open.
+    // Even a same-second response may have been caused by the new maneuver.
+    const replay = runFreeScenario(config, normalizedTimes.slice(0, index));
     const tackBefore = getTack(time - 1, normalizedTimes);
     const tackAfter = getTack(time, normalizedTimes);
     const beforeSnapshot = getWindDecisionSnapshot(config, time, tackBefore);
@@ -1054,7 +1106,7 @@ export function analyzeManeuverPoints(
       frame.user.y - frame.opponent.y,
     ) / BOAT_LENGTH_PX;
     const meetingDecision = replay.opponentDecisions.find((decision) =>
-      Math.abs(decision.time - time) <= 2
+      decision.time === time
     );
     const markSupported = hasReachedMarkLayline(
       frame.user,
@@ -1081,14 +1133,14 @@ export function analyzeManeuverPoints(
         observation: frame.blanket
           ? `${frame.blanket.affected === "user" ? "自艇" : "相手"}がブランケットの影にいる`
           : meetingDecision
-            ? `約${meetingDecision.secondsToMeeting}秒先のミート判断がある`
+            ? `相手が約${meetingDecision.secondsToMeeting}秒先のミートを予測`
             : `相手まで${separationBoatLengths.toFixed(1)}艇身${opponentSupported ? "で、位置関係を優先できる" : "。急いで返す材料は弱い"}`,
       },
       mark: {
         supported: markSupported,
         observation: markSupported
           ? "反対タックでマークを狙えるレイラインに来た"
-          : "まだレイライン前で、マークだけを理由に返す段階ではない",
+          : `まだレイライン前。マークまで${(getMarkDistance(frame.user, config.leg) / BOAT_LENGTH_PX).toFixed(1)}艇身`,
       },
     };
     // RYA's three-hats model asks sailors to identify which priority is driving
@@ -1109,27 +1161,7 @@ export function analyzeManeuverPoints(
         : strongestCue
           ? "reconsider"
           : "unclear";
-    const trials = ([-4, 0, 4] as TimingOffset[]).map((offset): TimingTrial => {
-      const previousTime = normalizedTimes[index - 1];
-      const nextTime = normalizedTimes[index + 1];
-      const earliestTime = previousTime === undefined ? 1 : previousTime + 1;
-      const latestTime = nextTime === undefined ? FREE_SCENARIO_MAX_DURATION : nextTime - 1;
-      const maneuverTime = clamp(time + offset, earliestTime, latestTime);
-      const maneuverTimes = normalizeManeuverTimes(
-        normalizedTimes.map((item, itemIndex) => itemIndex === index ? maneuverTime : item),
-      );
-      const replay = runFreeScenario(config, maneuverTimes);
-      return {
-        offset,
-        maneuverTime,
-        maneuverTimes,
-        markResult: replay.markResult,
-        endTime: replay.endTime,
-        markDistance: replay.markDistance,
-        relativeGain: replay.finalRelativeGain,
-        maneuverLoss: replay.userManeuverLoss,
-      };
-    });
+    const trials = timingTrials(config, normalizedTimes, index);
     const bestTrial = [...trials].sort(compareTimingTrials)[0];
 
     return {
@@ -1156,7 +1188,6 @@ const WINNING_MARGIN_BOAT_LENGTHS = 0.1;
 const WINNING_ROUTE_BEAM_WIDTH = 8;
 const WINNING_ROUTE_SEARCH_ROUNDS = 3;
 const WINNING_ROUTE_MAX_MANEUVERS = 7;
-const WINNING_ROUTE_MIN_SPACING_SECONDS = 4;
 
 interface WinningRouteCandidate {
   result: WinningRouteResult;
@@ -1206,7 +1237,7 @@ const compareWinningRouteCandidates = (
 
 const hasSafeManeuverSpacing = (times: number[]) =>
   times.every((time, index) => index === 0
-    || time - times[index - 1] >= WINNING_ROUTE_MIN_SPACING_SECONDS);
+    || time - times[index - 1] >= MANEUVER_INTERVAL);
 
 const getWinningRouteDecisionTimes = (
   config: FreeScenarioConfig,

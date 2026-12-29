@@ -5,6 +5,7 @@ import {
   PRACTICE_HISTORY_LIMIT,
   createPracticeAttempt,
   getPracticeRecommendation,
+  getPreviousRuns,
   parsePracticeHistory,
   recordPracticeAttempt,
   type PracticeAttempt,
@@ -46,6 +47,15 @@ const attempt = (overrides: Partial<PracticeAttempt> = {}): PracticeAttempt => (
 });
 
 describe("SHIFT LABの練習記録", () => {
+  it("今回を除き、別条件を挟んでも同じ海面での試行を新しい順に比較できる", () => {
+    const mixed = [attempt(), attempt({ relativeGain: 3 }), attempt({
+      config: { ...DEFAULT_FREE_CONFIG, windTempo: "slow" },
+    }), attempt()];
+    expect(getPreviousRuns({ version: 1, attempts: mixed }).map(run => [run.runsAgo, run.sameConditions]))
+      .toEqual([[1, false], [2, true], [3, true]]);
+    expect(getPreviousRuns(EMPTY_PRACTICE_HISTORY)).toEqual([]);
+  });
+
   it("操作時のコールと海面記録の照合結果を1試行にまとめる", () => {
     const replay = runFreeScenario(DEFAULT_FREE_CONFIG, [8, 20]);
     const summary = createPracticeAttempt(

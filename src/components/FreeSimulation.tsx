@@ -32,6 +32,7 @@ import {
   PRACTICE_HISTORY_STORAGE_KEY,
   createPracticeAttempt,
   getPracticeRecommendation,
+  getPreviousRuns,
   parsePracticeHistory,
   recordPracticeAttempt,
   type PracticeHistory,
@@ -636,29 +637,45 @@ function PlanReview({
   );
 }
 
+function describeConditions(config: FreeScenarioConfig) {
+  return [
+    config.leg === "upwind" ? "上り" : "下り",
+    getShiftLabel(config.shiftAngle),
+    getPatternLabel(config.windPattern),
+    getTempoLabel(config.windTempo),
+    `艇間${config.leverageBoatLengths}艇身`,
+    getOpponentLabel(config.opponentMode),
+  ].join(" / ");
+}
+
 function PracticeProgress({
+  saved,
   history,
   recommendation,
   onStartNext,
 }: {
+  saved: boolean;
   history: PracticeHistory;
   recommendation: PracticeRecommendation | null;
   onStartNext: () => void;
 }) {
+  const [includeOther, setIncludeOther] = useState(false);
   const current = history.attempts.at(-1);
   if (!current || !recommendation) return null;
 
-  const recentAttempts = history.attempts.slice(-3).reverse();
+  const previous = getPreviousRuns(history);
+  const visible = previous.filter(run => includeOther || run.sameConditions);
   return (
     <section className="free-practice-progress" aria-labelledby="free-practice-progress-heading" aria-live="polite">
-      <div className="section-kicker">PRACTICE LOG / この端末の記録</div>
+      <div className="section-kicker">PRACTICE LOG / 走りを比べる</div>
       <div className="free-practice-progress__heading">
         <h3 id="free-practice-progress-heading">今回の判断と次の練習</h3>
-        <span>{history.attempts.length}回目</span>
+        <span>直近{history.attempts.length}走</span>
       </div>
+      <p className="run-conditions">今回　{describeConditions(current.config)}</p>
       <div className="free-practice-progress__current">
         <div>
-          <span>根拠が確認できた操作</span>
+          <span>根拠ありの操作</span>
           <strong>
             {current.maneuverCount === 0
               ? "操作なし"
@@ -676,20 +693,31 @@ function PracticeProgress({
           </strong>
         </div>
       </div>
-      <ol className="free-practice-progress__history" aria-label="直近3回の練習記録">
-        {recentAttempts.map((item, index) => (
-          <li key={`${item.completedAt}-${index}`}>
-            <span>{history.attempts.length - index}回目</span>
-            <strong>{getMarkResultLabel(item.markResult)}</strong>
-            <small>
-              {item.maneuverCount === 0
-                ? "操作なし"
-                : `根拠あり ${item.supportedCallCount}/${item.maneuverCount}回`}
-              {` ｜ 相手差 ${formatBoatDifference(item.relativeGain)}`}
-            </small>
-          </li>
-        ))}
-      </ol>
+      <p className="run-note">差は各走の終了時点です。プラスでもマーク到達とは限りません。</p>
+      {previous.length > 0 && (
+        <>
+          <label className="run-filter">
+            <input type="checkbox" checked={includeOther} onChange={event => setIncludeOther(event.target.checked)} />
+            別の条件も表示する
+          </label>
+          {!visible.length && <p className="run-note">同じ条件での過去の記録はありません。</p>}
+          <ol className="free-practice-progress__history" aria-label="過去の走りとの比較">
+            {visible.map(({ attempt, runsAgo, sameConditions }) => (
+              <li key={runsAgo}>
+                <span>{runsAgo}走前 ・ {sameConditions ? "同じ条件" : "別の条件"}</span>
+                <strong>{getMarkResultLabel(attempt.markResult)}</strong>
+                <span>{formatBoatDifference(attempt.relativeGain)}</span>
+                <small>
+                  {attempt.maneuverCount === 0
+                    ? "操作なし"
+                    : `根拠あり ${attempt.supportedCallCount}/${attempt.maneuverCount}回`}
+                  {!sameConditions && ` ｜ ${describeConditions(attempt.config)}`}
+                </small>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
       <div className={`free-practice-progress__next free-practice-progress__next--${recommendation.mode}`}>
         <span>NEXT / 次に試すこと</span>
         <strong>{recommendation.heading}</strong>
@@ -698,7 +726,7 @@ function PracticeProgress({
           {recommendation.buttonLabel}
         </button>
       </div>
-      <small className="free-practice-progress__storage">練習記録はこの端末だけに最大8回保存します。名前や位置情報は記録しません。</small>
+      <small className="free-practice-progress__storage">{saved ? "この端末だけに直近8走まで保存します。" : "端末に保存できません。画面を離れると今回の記録は失われます。"}</small>
     </section>
   );
 }
@@ -1341,6 +1369,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [maneuverReasonCalls, setManeuverReasonCalls] = useState<ManeuverReasonCall[]>([]);
   const [reasonPromptTime, setReasonPromptTime] = useState<number | null>(null);
   const [resumeAfterReason, setResumeAfterReason] = useState(false);
+  const [historySaved, setHistorySaved] = useState(true);
   const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(readPracticeHistory);
   const [runId, setRunId] = useState(0);
   const courseRef = useRef<HTMLDivElement>(null);
@@ -1429,8 +1458,9 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     // Source: https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage
     try {
       window.localStorage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify(nextHistory));
+      setHistorySaved(true);
     } catch {
-      // The in-memory history still supports the next practice decision.
+      setHistorySaved(false);
     }
   }, [activeConfig, maneuverReviews, phase, practiceHistory, replay, runId]);
 
@@ -1785,6 +1815,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 }}
               />
               <PracticeProgress
+                saved={historySaved}
                 history={practiceHistory}
                 recommendation={practiceRecommendation}
                 onStartNext={startRecommendedPractice}

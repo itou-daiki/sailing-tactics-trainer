@@ -149,6 +149,16 @@ export function isSamePracticeConfig(
     && left.opponentMode === right.opponentMode;
 }
 
+export function getPreviousRuns(history: PracticeHistory) {
+  const current = history.attempts.at(-1);
+  if (!current) return [];
+  return history.attempts.slice(0, -1).reverse().map((attempt, index) => ({
+    attempt,
+    runsAgo: index + 1,
+    sameConditions: isSamePracticeConfig(current.config, attempt.config),
+  }));
+}
+
 const isConfirmedAttempt = (attempt: PracticeAttempt) =>
   attempt.maneuverCount > 0
   && attempt.markResult === "reached"

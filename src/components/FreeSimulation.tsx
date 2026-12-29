@@ -7,6 +7,7 @@ import {
   analyzeShiftTimingChoice,
   analyzeWinningRoute,
   evaluateManeuverPlan,
+  getDecisionScene,
   getFreeWindTimeline,
   getFreeWindAngle,
   canManeuverAt,
@@ -37,6 +38,7 @@ import {
   getPracticeRecommendation,
   getPreviousRuns,
   getComparableRuns,
+  isSamePracticeConfig,
   parsePracticeHistory,
   recordPracticeAttempt,
   type PracticeHistory,
@@ -203,9 +205,6 @@ const getPresetPlanTime = (preset: FreeDrillPreset) => {
     : timeline[preset.planCue];
 };
 
-const isSameConfig = (left: FreeScenarioConfig, right: FreeScenarioConfig) =>
-  serializeFreeScenarioConfig(left) === serializeFreeScenarioConfig(right);
-
 const buildScenarioShareUrl = (config: FreeScenarioConfig) => {
   const currentUrl = new URL(window.location.href);
   const url = currentUrl.protocol === "file:"
@@ -347,7 +346,7 @@ function DrillIndex({
       </div>
       <ol className="free-drill-index">
         {FREE_DRILL_PRESETS.map((preset, index) => {
-          const selected = isSameConfig(config, preset.config);
+          const selected = isSamePracticeConfig(config, preset.config);
           return (
             <li key={preset.id}>
               <button
@@ -641,7 +640,7 @@ function describeConditions(config: FreeScenarioConfig) {
 }
 
 function PracticeProgress({
-  comparable, onCompare,
+  comparable, onCompare, onRestore,
   saved,
   history,
   recommendation,
@@ -649,6 +648,7 @@ function PracticeProgress({
 }: {
   comparable: ReturnType<typeof getComparableRuns>;
   onCompare: (id: string, second: number) => void;
+  onRestore: (config: FreeScenarioConfig) => void;
   saved: boolean;
   history: PracticeHistory;
   recommendation: PracticeRecommendation | null;
@@ -706,7 +706,11 @@ function PracticeProgress({
                   {attempt.maneuverCount === 0
                     ? "操作なし"
                     : `根拠あり ${attempt.supportedCallCount}/${attempt.maneuverCount}回`}
-                  {!sameConditions && ` ｜ ${describeConditions(attempt.config)}`}
+                  {!sameConditions && <>
+                    {" ｜ "}{describeConditions(attempt.config)}
+                    <button type="button" className="history-compare history-restore"
+                      onClick={() => onRestore(attempt.config)}>{runsAgo}走前の条件に戻す</button>
+                  </>}
                   {sameConditions && (comparable.some(c => c.runsAgo === runsAgo)
                     ? <button type="button" className="history-compare" onClick={() => onCompare(`past-${runsAgo}`, 0)}>この走りと再生する ↑</button>
                     : " ｜ 再現できる操作記録がないため要約のみ")}
@@ -1129,7 +1133,7 @@ function FreeWindStrip({
 }) {
   const angle = windAngles[time] ?? 0;
   const duration = Math.max(1, windAngles.length - 1);
-  const caption = phase === "playing" ? "ここまでの風向" : phase === "setup" ? "練習前の風向例" : "走行中の風向";
+  const caption = phase === "setup" ? "練習前の風向例" : "ここまでの風向";
   const points = windAngles
     .map((value, index) => `${(index / duration) * 100},${24 - value * 1.05}`)
     .join(" ");
@@ -1371,8 +1375,14 @@ interface ReferenceRun {
   calls?: ManeuverReasonCall[];
 }
 
+interface DecisionSelection {
+  name: string;
+  calls: ManeuverReasonCall[];
+  call: ManeuverReasonCall;
+}
+
 function RunComparison({
-  config, replay, reference, calls, onJump, time,
+  config, replay, reference, calls, onJump, onInspect, time,
 }: {
   config: FreeScenarioConfig;
   replay: FreeScenarioReplay;
@@ -1380,6 +1390,7 @@ function RunComparison({
   time: number;
   calls: ManeuverReasonCall[];
   onJump: (time: number) => void;
+  onInspect: (selection: DecisionSelection) => void;
 }) {
   const other = reference.replay;
   const end = Math.min(replay.endTime, other.endTime);
@@ -1396,8 +1407,9 @@ function RunComparison({
   ];
   return (
     <section className="run-comparison" aria-label="同条件の2走の記録">
-      <h3>同じ海面で、どこから差がついた？</h3>
-      <p>今回と「{reference.label}」の自艇同士を、風に直交する破線を基準に比べます。マークまでの直線距離とは別です。</p>
+      <h3>どこから差がついた？</h3>
+      <p className="run-conditions">共通条件　{describeConditions(config)}</p>
+      <p>今回と{reference.calls ? reference.label : `仮想走「${reference.label}」`}の自艇同士を、風に直交する破線を基準に比べます。マークまでの直線距離とは別です。</p>
       <div className="lead-chart">
         <span>＋ 今回が前</span><span>− 比較走が前</span>
         <svg viewBox="0 0 300 84" role="img" aria-label={`0秒から${end}秒の前後差。最後は${formatBoatDifference(leads[end])}`}>
@@ -1420,12 +1432,17 @@ function RunComparison({
       {rows.map(({ name, run, reasons }) => (
         <div className="run-comparison__row" key={name}>
           <strong>{name}　{getMarkResultLabel(run.markResult)}・{run.endTime}秒</strong>
-          <span>終了時のマーク距離 {run.markDistance.toFixed(1)}艇身 ／ 操作ロス {formatManeuverLoss(run.userManeuverLoss)}</span>
+          <span>終了時のマーク距離 {run.markDistance.toFixed(1)}艇身 ／ <span className="run-loss">操作ロス {formatManeuverLoss(run.userManeuverLoss)}</span></span>
           <div>
-            {run.userManeuverTimes.length === 0 ? "操作なし" : run.userManeuverTimes.map((second, index) => (
-              <button type="button" key={second} onClick={() => onJump(second)} disabled={second > replay.endTime}>
-                {second}秒{reasons && `・${getReasonLabel(reasons[index]?.reason ?? null)}`}
-              </button>
+            {run.userManeuverTimes.length === 0 ? "操作なし" : reasons ? reasons.map(call => {
+              const label = `${call.time}秒・${getReasonLabel(call.reason)}`;
+              return (
+                <button type="button" key={call.time} aria-label={`${name}の${label}の操作直前を見る`}
+                  onClick={() => onInspect({ name, calls: reasons, call })}>{label}</button>
+              );
+            }) : run.userManeuverTimes.map(second => (
+              <button type="button" key={second} disabled={second > replay.endTime}
+                onClick={() => onJump(second)}>{second}秒</button>
             ))}
           </div>
         </div>
@@ -1433,7 +1450,7 @@ function RunComparison({
       <p>{arrival === null ? "両方が到達したときだけ、到達時間を比べます。"
         : arrival === 0 ? "マーク到達は同時です。"
           : `マーク到達は今回が${Math.abs(arrival)}秒${arrival < 0 ? "早い" : "遅い"}です。`}</p>
-      <p>操作した秒を選んで、その時の風と相手の位置を見ながら、なぜ待ったか、なぜ返したかを説明しよう。</p>
+      <p>秒数と根拠を選ぶと、その走りの操作直前に戻れます。</p>
     </section>
   );
 }
@@ -1461,6 +1478,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const [reasonPromptTime, setReasonPromptTime] = useState<number | null>(null);
   const [resumeAfterReason, setResumeAfterReason] = useState(false);
   const [referenceId, setReferenceId] = useState<string | null>(null);
+  const [inspection, setInspection] = useState<DecisionSelection | null>(null);
   const [historySaved, setHistorySaved] = useState(true);
   const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(readPracticeHistory);
   const [runId, setRunId] = useState(0);
@@ -1469,7 +1487,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const pauseButton = useRef<HTMLButtonElement>(null);
   const tackButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (phase !== "setup") courseRef.current?.scrollIntoView({ block: "start" });
+    if (phase === "playing") courseRef.current?.scrollIntoView({ block: "start" });
   }, [phase, runId]);
   const recordedRunId = useRef<number | null>(null);
   const replay = useMemo(
@@ -1503,8 +1521,11 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     () => getPracticeRecommendation(practiceHistory),
     [practiceHistory],
   );
-  const previousRuns = useMemo(() => phase === "replay" ? getComparableRuns(practiceHistory) : [],
-    [phase, practiceHistory]);
+  const previousRuns = useMemo(() => {
+    const last = practiceHistory.attempts.at(-1);
+    return phase === "replay" && last && isSamePracticeConfig(last.config, activeConfig)
+      ? getComparableRuns(practiceHistory) : [];
+  }, [phase, practiceHistory, activeConfig]);
   const references = useMemo<ReferenceRun[]>(() => {
     if (phase !== "replay") return [];
     const options: ReferenceRun[] = previousRuns.map(({ runsAgo, replay, calls }) => ({
@@ -1530,8 +1551,21 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     ? [{ replay: reference.replay, variant: "reference", label: reference.label }] : [];
   const difference = reference && compareRunsAt(activeConfig, replay, reference.replay, time);
   const decision = maneuverReviews.find(point => point.time === time);
-  const referenceCall = reference?.calls?.find(call => call.time === time);
+  const referenceCalls = reference?.calls;
+  const referenceCall = referenceCalls?.find(call => call.time === time);
   const sliderRef = useRef<HTMLInputElement>(null);
+  const inspectionHeading = useRef<HTMLHeadingElement>(null);
+  const inspect = (selection: DecisionSelection) => {
+    setIsReplayPlaying(false);
+    setInspection(selection);
+    // The selected run may outlast the other. Only clamp the shared playhead.
+    setTime(Math.min(selection.call.time, replay.endTime, reference?.replay.endTime ?? Infinity));
+  };
+  useEffect(() => {
+    if (phase !== "replay") return;
+    courseRef.current?.scrollIntoView({ block: "start" });
+    (inspection ? inspectionHeading : sliderRef).current?.focus({ preventScroll: true });
+  }, [phase, inspection]);
   const jump = (second: number) => {
     setIsReplayPlaying(false);
     setTime(Math.min(second, replay.endTime));
@@ -1619,9 +1653,10 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
     setResumeAfterReason(false);
   };
 
-  const changeConditions = () => {
-    setDraftConfig(activeConfig);
-    setDraftPlannedTime(activePlannedTime);
+  const changeConditions = (config: FreeScenarioConfig) => {
+    setDraftConfig(config);
+    setDraftPlannedTime(isSamePracticeConfig(config, activeConfig)
+      ? activePlannedTime : getFreeWindTimeline(config).peak);
     setTime(0);
     setUserManeuverTimes([]);
     setManeuverReasonCalls([]);
@@ -1636,7 +1671,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
   const startRecommendedPractice = () => {
     if (!practiceRecommendation) return;
     const nextConfig = practiceRecommendation.config;
-    const nextPlannedTime = isSameConfig(nextConfig, activeConfig)
+    const nextPlannedTime = isSamePracticeConfig(nextConfig, activeConfig)
       ? activePlannedTime
       : getFreeWindTimeline(nextConfig).peak;
     setDraftConfig(nextConfig);
@@ -1652,17 +1687,18 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
 
   const displayConfig = phase === "setup" ? draftConfig : activeConfig;
   const displayReplay = phase === "setup" ? setupReplay : replay;
-  const displayTime = phase === "setup" ? 0 : time;
+  const displayTime = inspection?.call.time ?? (phase === "setup" ? 0 : time);
   // On a decision second show the same scene that was paused for the call.
-  const observed = useMemo(() => decision
-    ? runFreeScenario(activeConfig, userManeuverTimes.slice(0, decision.maneuverNumber - 1))
-    : displayReplay, [decision, activeConfig, userManeuverTimes, displayReplay]);
+  const observed = useMemo(() => {
+    if (inspection) return getDecisionScene(activeConfig, inspection.calls.map(c => c.time), inspection.call.time);
+    return decision ? getDecisionScene(activeConfig, userManeuverTimes, decision.time) : displayReplay;
+  }, [inspection, decision, activeConfig, userManeuverTimes, displayReplay]);
   const currentFrame = observed.frames[displayTime];
   const gain = currentFrame.relativeGain / BOAT_LENGTH_PX;
   const maneuverLabel = activeConfig.leg === "upwind" ? "タック" : "ジャイブ";
   const lastManeuverTime = userManeuverTimes.at(-1);
   const canManeuver = phase === "playing" && time < replay.endTime && canManeuverAt(time, lastManeuverTime);
-  const windAngles = displayReplay.frames.slice(0, phase === "playing" ? time + 1 : undefined).map(frame => frame.windAngle);
+  const windAngles = observed.frames.slice(0, phase === "setup" ? undefined : displayTime + 1).map(frame => frame.windAngle);
   const opponentIsAvoiding = observed.events.some((event) =>
     event.kind === "avoid" && displayTime >= event.time && displayTime <= event.time + 2
   );
@@ -1718,10 +1754,16 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
 
       <div className="free-workspace">
         <div className="free-workspace__course" ref={courseRef}>
+          {inspection && (
+            <h2 className="decision-caption" ref={inspectionHeading} tabIndex={-1}>
+              <span>{inspection.name}　{displayTime}秒・{maneuverLabel}直前</span>
+              <span>根拠「{getReasonLabel(inspection.call.reason)}」</span>
+            </h2>
+          )}
           {phase !== "setup" ? (
             <ShiftDecisionBar config={displayConfig} time={displayTime} tack={currentFrame.user.tack} />
           ) : null}
-          {phase === "replay" && (
+          {phase === "replay" && !inspection && (
             <label className="compare-picker">
               比較する航跡
               <select value={reference?.id ?? "none"} onChange={event => {
@@ -1733,7 +1775,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
               }}>
                 <option value="none">今回だけを見る</option>
                 {references.map(option => (
-                  <option key={option.id} value={option.id}>{option.label}{option.calls &&
+                  <option key={option.id} value={option.id}>{!option.calls && "仮想走・"}{option.label}{option.calls &&
                     (option.calls.length ? `（初回${option.calls[0].time}秒）` : "（操作なし）")}</option>
                 ))}
               </select>
@@ -1741,8 +1783,8 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
           )}
           <CourseBoard
             frame={currentFrame}
-            replay={displayReplay}
-            comparisons={comparisons}
+            replay={observed}
+            comparisons={inspection ? [] : comparisons}
             leg={displayConfig.leg}
             meetingForecast={meetingForecast ? {
               point: meetingForecast.meetingPoint,
@@ -1750,7 +1792,12 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
             } : undefined}
           />
 
-          {phase === "replay" && (
+          {inspection && (
+            <button className="secondary-action inspection-return" type="button" onClick={() => setInspection(null)}>
+              {reference ? "航跡を重ねて比較に戻る" : "リプレイに戻る"}
+            </button>
+          )}
+          {phase === "replay" && !inspection && (
             <div className="chart-controls">
               {reference && (
                 <div className="chart-delta">
@@ -1791,7 +1838,11 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
               {(decision || referenceCall) && (
                 <p className="decision-caption">
                   {time}秒の判断　{decision ? `今回の操作直前「${getReasonLabel(decision.declaredReason)}」` : "今回は維持"}
-                  {referenceCall && ` ／ ${reference?.label}「${getReasonLabel(referenceCall.reason)}」`}
+                  {referenceCall && referenceCalls && reference && (
+                    <button type="button" onClick={() => inspect({
+                      name: reference.label, calls: referenceCalls, call: referenceCall,
+                    })}>{reference.label}の「{getReasonLabel(referenceCall.reason)}」直前を見る</button>
+                  )}
                 </p>
               )}
             </div>
@@ -1840,7 +1891,7 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 <small>{!canManeuver && lastManeuverTime !== undefined
                   ? `あと${Math.max(0, lastManeuverTime + MANEUVER_INTERVAL - time)}秒で操作可` : "根拠をコール → 実行"}</small>
               </button>
-              <button type="button" className="text-action" onClick={changeConditions}>中止して条件を変える</button>
+              <button type="button" className="text-action" onClick={() => changeConditions(activeConfig)}>中止して条件を変える</button>
             </div>
           ) : null}
         </div>
@@ -1850,49 +1901,53 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
             <FreeSetup
               config={draftConfig}
               plannedTime={draftPlannedTime}
-              loadedFromSharedLink={initialSetup.loadedFromSharedLink}
+              loadedFromSharedLink={initialSetup.loadedFromSharedLink && isSamePracticeConfig(draftConfig, initialSetup.config)}
               onChange={setDraftConfig}
               onPlanTimeChange={setDraftPlannedTime}
               onStart={() => start()}
             />
           ) : null}
 
-          {phase === "playing" ? (
+          {phase === "playing" || inspection ? (
             <section className="free-watch" aria-labelledby="free-watch-heading">
               <div className="section-kicker">OBSERVE / 比べる</div>
-              <h2 id="free-watch-heading">自艇と相手艇の差を確認する</h2>
-              <p>{currentExplanation}</p>
+              <h2 id="free-watch-heading">{inspection ? "何を見て、ここで返した？" : "自艇と相手艇の差を確認する"}</h2>
+              {!inspection && <p>{currentExplanation}</p>}
               <dl className="free-live-data">
                 <div><dt>相手との差</dt><dd>{formatBoatDifference(gain)}</dd></div>
                 <div><dt>現在の横距離</dt><dd>{(currentFrame.leverage / BOAT_LENGTH_PX).toFixed(1)}艇身</dd></div>
-                <div><dt>操作回数</dt><dd>{userManeuverTimes.length}回</dd></div>
-                <div><dt>相手の状態</dt><dd>{opponentTackedAtMeeting ? "ミート前にタック" : opponentIsAvoiding ? "ベア中" : `${replay.opponentManeuverTimes.filter((eventTime) => eventTime <= time).length}回操作`}</dd></div>
+                <div><dt>操作回数</dt><dd>{observed.userManeuverTimes.length}回</dd></div>
+                <div><dt>相手の状態</dt><dd>{opponentTackedAtMeeting ? `ミート前に${maneuverLabel}` : opponentIsAvoiding ? "ベア中" : `${observed.opponentManeuverTimes.filter(t => t <= displayTime).length}回操作`}</dd></div>
                 <div><dt>空気</dt><dd>{currentFrame.blanket?.affected === "user" ? `影で−${Math.round((1 - currentFrame.blanket.speedMultiplier) * 100)}%` : currentFrame.blanket?.affected === "opponent" ? `相手を−${Math.round((1 - currentFrame.blanket.speedMultiplier) * 100)}%` : "クリーン"}</dd></div>
                 <div><dt>基準艇速との比</dt><dd>{Math.round(currentFrame.user.speed / (activeConfig.leg === "upwind" ? 8.4 : 7.2) * 100)}%</dd></div>
-                <div><dt>最初の予定</dt><dd>{activePlannedTime}秒</dd></div>
-                <div><dt>最初の実行</dt><dd>{userManeuverTimes[0] === undefined ? "まだ" : `${userManeuverTimes[0]}秒`}</dd></div>
+                {!inspection && <>
+                  <div><dt>最初の予定</dt><dd>{activePlannedTime}秒</dd></div>
+                  <div><dt>最初の実行</dt><dd>{userManeuverTimes[0] === undefined ? "まだ" : `${userManeuverTimes[0]}秒`}</dd></div>
+                </>}
               </dl>
-              <button type="button" className="secondary-action free-reset-action" onClick={() => start(activeConfig, activePlannedTime)}>
-                同じ条件で最初から
-              </button>
-              <div className="free-live-speed" role="group" aria-label="シミュレーションの進行速度">
-                <span>進行速度</span>
-                {[1, 2, 4].map((speed) => (
-                  <button
-                    key={speed}
-                    type="button"
-                    className={liveSpeed === speed ? "is-active" : ""}
-                    aria-pressed={liveSpeed === speed}
-                    onClick={() => setLiveSpeed(speed)}
-                  >
-                    {speed}×
-                  </button>
-                ))}
-              </div>
+              {!inspection && <>
+                <button type="button" className="secondary-action free-reset-action" onClick={() => start(activeConfig, activePlannedTime)}>
+                  同じ条件で最初から
+                </button>
+                <div className="free-live-speed" role="group" aria-label="シミュレーションの進行速度">
+                  <span>進行速度</span>
+                  {[1, 2, 4].map((speed) => (
+                    <button
+                      key={speed}
+                      type="button"
+                      className={liveSpeed === speed ? "is-active" : ""}
+                      aria-pressed={liveSpeed === speed}
+                      onClick={() => setLiveSpeed(speed)}
+                    >
+                      {speed}×
+                    </button>
+                  ))}
+                </div>
+              </>}
             </section>
           ) : null}
 
-          {phase === "replay" ? (
+          {phase === "replay" && !inspection ? (
             <section className="free-replay" aria-labelledby="free-replay-heading">
               <button type="button" className="secondary-action free-reset-action" onClick={() => start(activeConfig, activePlannedTime)}>
                 同じ条件で最初から
@@ -1912,12 +1967,15 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
               </div>
               {!historySaved && <p role="status">端末に保存できません。この画面では続けて比較できます。</p>}
               {reference && <RunComparison time={time} config={activeConfig} replay={replay} reference={reference}
-                calls={maneuverReasonCalls} onJump={jump} />}
+                calls={maneuverReasonCalls} onJump={jump} onInspect={inspect} />}
               {userManeuverTimes.length === 0 && (
                 <p className="run-note">今回は操作なし。次は風か艇の位置を合図に、同じ条件で一度返してみよう。</p>
               )}
               <ManeuverPointLab reviews={maneuverReviews} leg={activeConfig.leg}
-                maneuverLabel={maneuverLabel} onJump={jump} onCompare={compare} />
+                maneuverLabel={maneuverLabel} onCompare={compare} onJump={second => {
+                  const call = maneuverReasonCalls.find(c => c.time === second);
+                  if (call) inspect({ name: "今回", calls: maneuverReasonCalls, call });
+                }} />
 
               {winningRouteAnalysis ? (
                 <WinningRouteFeedback
@@ -1980,11 +2038,12 @@ export function FreeSimulation({ onBack }: { onBack: () => void }) {
                 history={practiceHistory}
                 comparable={previousRuns}
                 onCompare={compare}
+                onRestore={changeConditions}
                 recommendation={practiceRecommendation}
                 onStartNext={startRecommendedPractice}
               />
               <div className="free-replay-actions">
-                <button type="button" className="secondary-action" onClick={changeConditions}>条件を変える</button>
+                <button type="button" className="secondary-action" onClick={() => changeConditions(activeConfig)}>条件を変える</button>
                 <button type="button" className="text-action" onClick={onBack}>コース一覧へ</button>
               </div>
             </section>

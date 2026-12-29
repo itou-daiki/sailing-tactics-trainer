@@ -1085,6 +1085,19 @@ export function getWindDecisionSnapshot(
   };
 }
 
+// The action at this second can already change both boats' headings and
+// trigger an opponent response. Recompute the prefix *without* that action.
+export function getDecisionScene(config: FreeScenarioConfig, times: number[], second: number) {
+  const before = runFreeScenario(config, times.filter(time => time < second));
+  return {
+    frames: before.frames.slice(0, second + 1),
+    userManeuverTimes: before.userManeuverTimes,
+    opponentManeuverTimes: before.opponentManeuverTimes.filter(time => time <= second),
+    opponentDecisions: before.opponentDecisions.filter(decision => decision.time <= second),
+    events: before.events.filter(event => event.time <= second),
+  };
+}
+
 export function analyzeManeuverPoints(
   config: FreeScenarioConfig,
   userManeuverTimes: number[],
@@ -1092,9 +1105,7 @@ export function analyzeManeuverPoints(
 ): ManeuverPointReview[] {
   const normalizedTimes = runFreeScenario(config, userManeuverTimes).userManeuverTimes;
   return normalizedTimes.map((time, index) => {
-    // Recreate exactly the frame visible while the reason prompt was open.
-    // Even a same-second response may have been caused by the new maneuver.
-    const replay = runFreeScenario(config, normalizedTimes.slice(0, index));
+    const replay = getDecisionScene(config, normalizedTimes, time);
     const tackBefore = getTack(time - 1, normalizedTimes);
     const tackAfter = getTack(time, normalizedTimes);
     const beforeSnapshot = getWindDecisionSnapshot(config, time, tackBefore);

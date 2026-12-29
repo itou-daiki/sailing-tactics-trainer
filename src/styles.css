@@ -1043,8 +1043,12 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .run-comparison p { margin: 8px 0; }
 .run-comparison__row { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .run-comparison__row span { color: var(--graphite); font-size: 13px; }
+.run-loss { white-space: nowrap; }
 .run-comparison__row > div { display: flex; gap: 6px; flex-wrap: wrap; }
-.run-comparison button, .history-compare, .trial-list button, .chart-delta button {
+.inspection-return { width: 100%; margin-block: 8px; }
+h2.decision-caption { display: flex; gap: 2px 12px; flex-wrap: wrap; }
+.decision-caption button { margin-left: 6px; }
+.run-comparison button, .history-compare, .trial-list button, .chart-delta button, .decision-caption button {
   color: var(--suite-title); background: var(--suite-surface); border: 1px solid var(--suite-title);
   border-radius: 5px; min-height: 44px; padding: 6px 9px; font: 700 13px/1.5 var(--suite-type); cursor: pointer;
 }

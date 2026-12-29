@@ -5,6 +5,7 @@ import {
   analyzeManeuverPoints,
   compareRunsAt,
   getRunLeads,
+  getDecisionScene,
   parseFreeScenarioConfig,
   serializeFreeScenarioConfig,
   runFreeScenario,
@@ -98,4 +99,69 @@ it("前後差の推移は共通の終了秒までで、同一操作なら常に0
   expect(leads.slice(0, 13).every(lead => lead === 0)).toBe(true);
   expect(leads[61]).toBeCloseTo(-5.4, 1);
   expect(getRunLeads(sea, a, a)).toEqual(new Array(a.endTime + 1).fill(0));
+});
+
+describe("別の風を挟んで戻ったときの判断", () => {
+  const first = {
+    leg: "downwind", shiftAngle: -15, windPattern: "return-past", windTempo: "quick",
+    leverageBoatLengths: 9, opponentMode: "cover",
+  } as const;
+
+  it("2走前に選んだ根拠と操作前の艇・風を復元し、同秒に起きた相手の反応を除く", () => {
+    const calls = [
+      { time: 6, reason: "wind" }, { time: 21, reason: "opponent" }, { time: 55, reason: "mark" },
+    ] as const;
+    const times = calls.map(c => c.time);
+    const record = createPracticeAttempt(first, analyzeManeuverPoints(first, times, [...calls]), runFreeScenario(first, times));
+    const slower = { ...first, windTempo: "slow" as const };
+    const history = parsePracticeHistory(JSON.stringify({ version: 1, attempts: [
+      record, createPracticeAttempt(slower, [], runFreeScenario(slower, [])),
+      createPracticeAttempt(first, [], runFreeScenario(first, [])),
+    ] }));
+    const [past] = getComparableRuns(history);
+    expect(past.runsAgo).toBe(2);
+    expect(past.calls).toEqual(calls);
+    expect(past.replay.opponentDecisions[0].time).toBe(6);
+    expect(getDecisionScene(first, past.replay.userManeuverTimes, 6).opponentDecisions).toEqual([]);
+    const scene = getDecisionScene(first, past.replay.userManeuverTimes, 21);
+    expect(scene.frames).toEqual(runFreeScenario(first, [6]).frames.slice(0, 22));
+    expect(scene.frames.at(-1)?.user.tack).toBe("starboard");
+    expect(scene.frames.at(-1)?.opponent.tack).toBe("starboard");
+    expect(scene.opponentDecisions.map(d => d.time)).toEqual([6]);
+    expect(scene.userManeuverTimes).toEqual([6]);
+    expect(scene.events.every(event => event.time <= 21)).toBe(true);
+    expect(getDecisionScene(first, [6, 21, 30, 40], 21)).toEqual(scene);
+  });
+
+  it("3回目を変えて到達の成否と相手差が逆転しても、2回目の判断材料と見立ては同じ", () => {
+    const review = (last: number) => {
+      const times = [6, 21, last];
+      const run = runFreeScenario(first, times);
+      const point = analyzeManeuverPoints(first, times, [{ time: 21, reason: "opponent" }])[1];
+      const { tacticalCues, declaredReason, reasonVerdict, strongestCue } = point;
+      return { run, decision: { tacticalCues, declaredReason, reasonVerdict, strongestCue } };
+    };
+    const early = review(40);
+    const late = review(55);
+    expect(early.run.markResult).toBe("reached");
+    expect(early.run.finalRelativeGain).toBeLessThan(0);
+    expect(late.run.markResult).toBe("missed");
+    expect(late.run.finalRelativeGain).toBeGreaterThan(0);
+    expect(early.decision).toEqual(late.decision);
+  });
+
+  it("6条件のうちどの1つが違っても比較しない。根拠と時刻の異なる走は同条件であれば残す", () => {
+    const changed = [
+      { leg: "upwind" }, { shiftAngle: 15 }, { windPattern: "hold" },
+      { windTempo: "slow" }, { leverageBoatLengths: 10 }, { opponentMode: "hold" },
+    ] as const;
+    const attempts = [first, ...changed.map(change => ({ ...first, ...change })), first].map((config, i) => {
+      const time = i === 0 ? 6 : 29;
+      const reason = i === 0 ? "wind" : "mark";
+      return createPracticeAttempt(config, analyzeManeuverPoints(config, [time], [{ time, reason }]), runFreeScenario(config, [time]));
+    });
+    const runs = getComparableRuns({ version: 1, attempts });
+    expect(runs.map(r => r.runsAgo)).toEqual([7]);
+    expect(runs[0].calls).toEqual([{ time: 6, reason: "wind" }]);
+  });
 });

@@ -84,9 +84,12 @@ test("SHIFT LAB keeps the decision frame, filters runs and replays one compariso
     assert.match(await page.locator(".free-mark-result").innerText(), /62秒/);
     assert.equal(await page.locator(".trial-list button").count(), 4);
     await page.locator(".trial-list").first().getByRole("button", { name: /判断時点/ }).click();
-    assert.equal(await slider.inputValue(), "12");
     assert.equal(await page.locator(".free-decision-bar").innerText(), before);
+    assert.match(await page.locator("h2.decision-caption").innerText(), /今回.*12秒/);
+    assert.equal(await page.locator(".free-replay, .ghost-tracks").count(), 0);
     await capture("decision");
+    await page.locator(".inspection-return").click();
+    assert.equal(await slider.inputValue(), "12");
     await slider.press("ArrowRight");
     assert.equal(await slider.inputValue(), "13");
     await click(/1秒戻る/);
@@ -157,6 +160,105 @@ test("SHIFT LAB keeps the decision frame, filters runs and replays one compariso
     assert.equal(await page.locator(".free-practice-progress__history li").count(), 4);
     await page.locator(".free-practice-progress").evaluate(el => el.scrollIntoView());
     await capture("history");
+
+    // A → change just the wind speed → restore A. Save observations from
+    // the real controls before each call, independently of the model API.
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.goto(url + "?v=1&leg=downwind&shift=-15&leverage=9&tempo=quick&pattern=return-past&opponent=cover#free-sail");
+    const observation = () => page.evaluate(() => ({
+      decision: document.querySelector(".free-decision-bar").innerText,
+      readout: document.querySelector(".course-board__readout").innerText,
+      wind: document.querySelector(".free-wind-strip polyline").getAttribute("points"),
+      tracks: [...document.querySelectorAll(".course-map .track")].map(e => e.getAttribute("points")),
+      boats: [...document.querySelectorAll(".vessel, .vessel [transform]")].map(e => e.getAttribute("transform")),
+      forecast: document.querySelector(".meeting-forecast")?.getAttribute("aria-label") ?? null,
+      instruments: [...document.querySelectorAll(".free-live-data dd")].slice(0, 6).map(e => e.innerText),
+    }));
+    const callAt = async (second, reason) => {
+      await runTo(second);
+      await live.click();
+      const during = await observation();
+      assert.equal(during.wind.split(" ").length, second + 1);
+      await page.locator(".free-reason-prompt__choices button").nth(reason).click();
+      return during;
+    };
+    const inspect = async (label, scene, shot) => {
+      await button(label).press("Enter");
+      await page.locator("h2.decision-caption").waitFor();
+      assert.deepEqual(await observation(), scene);
+      assert.equal(await page.locator(".free-replay, .ghost-tracks, .lead-chart, .chart-controls").count(), 0);
+      assert.equal(await page.locator("h2.decision-caption").evaluate(e => e === document.activeElement), true);
+      await capture(shot);
+    };
+    const back = async (second, id) => {
+      await page.locator(".inspection-return").press("Enter");
+      assert.equal(await slider.inputValue(), String(second));
+      assert.equal(await picker.inputValue(), id);
+      assert.equal(await page.locator(".ghost-tracks").count(), 1);
+      assert.equal(await slider.evaluate(e => e === document.activeElement), true);
+    };
+    await start();
+    const atSix = await callAt(6, 0);
+    const at21 = await callAt(21, 1);
+    assert.match(at21.readout, /20\.2艇身/);
+    assert.match(at21.decision, /スターボード/);
+    await callAt(55, 2);
+    await runTo("end");
+    await click(/^条件を変える$/);
+    await click(/ゆっくり.*風の変化速度/);
+    await start();
+    await callAt(11, 2);
+    await runTo("end");
+    assert.equal(await page.locator("option[value^=past-]").count(), 0);
+    assert.match(await picker.locator("option:checked").innerText(), /仮想走/);
+    await page.locator(".run-filter input").press("Space");
+    await page.locator(".free-practice-progress").evaluate(e => e.scrollIntoView());
+    await capture("restore");
+    await click(/^1走前の条件に戻す$/);
+    assert.equal(await button(/すばやい.*風の変化速度/).getAttribute("aria-pressed"), "true");
+    await start();
+    const at29 = await callAt(29, 2);
+    await runTo("end");
+    await page.locator("option[value=past-2]").waitFor({ state: "attached" });
+    assert.equal(await picker.inputValue(), "past-2");
+    assert.equal(await page.locator("option[value^=past-]").count(), 1);
+    assert.match(await page.locator(".run-comparison .run-conditions").innerText(),
+      /下り.*左15°.*反対まで戻る.*すばやい.*艇間9艇身.*カバー/);
+    await page.locator(".run-comparison").evaluate(e => e.scrollIntoView());
+    await capture("conditions");
+    await inspect(/2走前の21秒・相手/, at21, "past");
+    assert.match(await page.locator("h2.decision-caption").innerText(), /根拠「相手」/);
+    await back(21, "past-2");
+    await capture("overlay");
+    await inspect(/2走前の6秒・風の振れ/, atSix, "early");
+    await back(6, "past-2");
+    await inspect(/今回の29秒・マーク/, at29, "present");
+    await back(29, "past-2");
+
+    // A later decision can outlast the other run. A call on the same
+    // second can also have a different reason, even after reloading.
+    await page.reload();
+    await start();
+    await callAt(6, 2);
+    const at65 = await callAt(65, 0);
+    await runTo("end");
+    await picker.selectOption("past-3");
+    await inspect(/3走前の6秒・風の振れ/, atSix, "reloaded");
+    assert.match(await page.locator("h2.decision-caption").innerText(), /根拠「風の振れ」/);
+    await back(6, "past-3");
+    await inspect(/今回の6秒・マーク/, atSix, "same-second");
+    assert.match(await page.locator("h2.decision-caption").innerText(), /根拠「マーク」/);
+    await back(6, "past-3");
+    await again();
+    await callAt(29, 2);
+    await runTo("end");
+    await page.locator("option[value=past-1]").waitFor({ state: "attached" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await inspect(/1走前の65秒・風の振れ/, at65, "late");
+    await back(62, "past-1");
+    await picker.selectOption("past-4");
+    await inspect(/4走前の21秒・相手/, at21, "past-desktop");
+    await back(21, "past-4");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

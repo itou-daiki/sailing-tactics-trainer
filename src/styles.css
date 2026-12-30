@@ -1,52 +1,56 @@
+/* Match the shared choice even when it overrides the OS. Print uses the light palette. */
 :root {
-  color-scheme: light dark;
-  --suite-ink: light-dark(var(--dit-ink), #e7eef9);
-  --suite-muted: light-dark(var(--dit-muted), #b0c2d7);
-  --suite-title: light-dark(var(--dit-blue), #8dcaff);
+  color-scheme: light;
+  --suite-ink: var(--dit-ink);
+  --suite-muted: var(--dit-muted);
+  --suite-title: var(--dit-blue);
   --suite-action: var(--dit-blue);
-  --suite-line: light-dark(var(--dit-line), #364b62);
-  --suite-surface: light-dark(var(--dit-paper), #101b2b);
-  --suite-tint: light-dark(var(--dit-ground), #192b40);
+  --suite-line: var(--dit-line);
+  --suite-surface: var(--dit-paper);
+  --suite-tint: var(--dit-ground);
   --suite-type: var(--dit-ui);
-}
-
-.dit-lab {
-  display: grid;
-  place-content: center;
-  flex: none;
-  width: 50px;
-  height: 50px;
-  overflow: hidden;
-  border-radius: 5px;
-  background: white;
-}
-
-.dit-lab img {
-  width: 84px;
-  height: 84px;
-  max-width: none;
-}
-
-:is(a, button, input, select, summary, textarea):focus-visible {
-  outline: 3px solid light-dark(var(--dit-focus), var(--suite-title));
-  outline-offset: 3px;
-}
-
-:root {
+  --selection: var(--dit-selected);
+  --reference: #653398;
+  --signal: #bd420d;
+  --wind: #f2c94c;
+  --good: #18735d;
+  --positive-surface: #edf7f2;
+  --warning-surface: #fff1c7;
+  --sail: var(--suite-surface);
+  --ink: var(--suite-ink);
+  --sea: var(--suite-tint);
+  --sea-deep: var(--suite-title);
+  --graphite: var(--suite-muted);
+  --rule: var(--suite-line);
   font-family: var(--suite-type);
   color: var(--suite-ink);
   background: var(--suite-surface);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --sail: var(--suite-surface);
-  --ink: var(--suite-ink);
-  --sea: var(--suite-tint);
-  --sea-deep: var(--suite-title);
-  --signal: light-dark(#c53e11, #ff9874);
-  --wind: light-dark(#f2c94c, #634c0d);
-  --graphite: var(--suite-muted);
-  --good: light-dark(#18735d, #67d3ac);
-  --rule: var(--suite-line);
+}
+
+@media screen {
+  :root[data-theme="dark"] {
+    --suite-ink: #e7eef9;
+    --suite-muted: #b0c2d7;
+    --suite-title: #8dcaff;
+    --suite-line: #364b62;
+    --suite-surface: #101b2b;
+    --suite-tint: #192b40;
+    --dit-focus: var(--suite-title);
+    --selection: #153658;
+    --reference: #d2aaff;
+    --signal: #ff9874;
+    --wind: #594409;
+    --good: #67d3ac;
+    --positive-surface: #133932;
+    --warning-surface: #493813;
+  }
+}
+
+:is(a, button, input, select, summary, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--dit-focus);
+  outline-offset: 3px;
 }
 
 * { box-sizing: border-box; }
@@ -70,17 +74,18 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 .site-header {
-  min-height: 90px;
-  display: flex;
+  min-height: 88px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 44px;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 16px;
+  padding-block: 8px;
   border-bottom: 2px solid var(--ink);
 }
 .brand-lockup { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand { text-align: left; padding: 0; border: 0; color: var(--suite-title); background: transparent; cursor: pointer; }
-.brand strong { font-size: clamp(23px, 4vw, 32px); letter-spacing: -.035em; }
-.brand small { display: block; margin-top: 3px; color: var(--graphite); font-size: 14px; }
+.brand-copy { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.brand { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; color: var(--suite-title); background: transparent; cursor: pointer; }
+.brand small { color: var(--graphite); font-size: 14px; }
 .lesson-number { display: grid; grid-template-columns: auto auto; align-items: center; gap: 8px; border-left: 1px solid var(--rule); padding-left: 16px; }
 .lesson-number span { font: 700 .62rem/1 "Arial Narrow", sans-serif; letter-spacing: .12em; writing-mode: vertical-rl; }
 .lesson-number strong { font: 800 2rem/1 "Arial Narrow", sans-serif; }
@@ -119,33 +124,33 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .gain-negative { color: var(--signal); }
 .course-map { display: block; width: 100%; max-height: 63vh; min-height: 390px; }
 .course-map__water { fill: var(--sea); }
-.chart-grid { stroke: rgba(14, 110, 138, .16); stroke-width: 1; }
-.ladder-rungs line { stroke: rgba(11, 42, 58, .25); stroke-width: 1.2; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
-.course-mark path { fill: var(--wind); stroke: var(--ink); stroke-width: 2; }
+.chart-grid { stroke: var(--grid); stroke-width: 1; }
+.ladder-rungs line { stroke: var(--rung); stroke-width: 1; stroke-dasharray: 7 6; vector-effect: non-scaling-stroke; }
+.course-mark path { fill: var(--wind); stroke: var(--hull); stroke-width: 2; }
 .mark-reach-zone { fill: rgba(242, 201, 76, .12); stroke: var(--sea-deep); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .course-board--at-mark .mark-reach-zone { fill: rgba(24, 115, 93, .16); stroke: var(--good); stroke-width: 3; }
-.mean-wind-axis line { stroke: rgba(11, 42, 58, .28); stroke-width: 1; stroke-dasharray: 2 6; }
+.mean-wind-axis line { stroke: var(--rung); stroke-width: 1; stroke-dasharray: 2 6; }
 .track { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .track--user { stroke: var(--signal); stroke-width: 4; }
 .track--opponent { stroke: var(--ink); stroke-width: 3; }
-.track--coach { stroke: #a57900; stroke-width: 3; stroke-dasharray: 8 5; }
+.track--coach { stroke: var(--pressure); stroke-width: 3; stroke-dasharray: 8 5; }
 .track--no-tack { stroke: var(--graphite); stroke-width: 2; stroke-dasharray: 2 6; opacity: .8; }
-.boat { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.boat { stroke: var(--hull); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .boat--user { fill: var(--signal); }
-.boat--opponent { fill: var(--sail); }
-.boat__mast { stroke: var(--ink); stroke-width: 1.5; }
+.boat--opponent { fill: white; }
+.boat__mast { stroke: var(--hull); stroke-width: 1.5; }
 .boat-label { stroke: var(--ink); stroke-width: 1; }
 .boat-label--user { fill: var(--signal); }
 .boat-label--opponent { fill: var(--sail); }
 .meeting-forecast line { stroke: var(--signal); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
-.meeting-forecast circle { fill: rgba(247, 247, 243, .82); stroke: var(--signal); stroke-width: 2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.meeting-forecast circle { fill: var(--sail); stroke: var(--signal); stroke-width: 2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .meeting-forecast path { fill: none; stroke: var(--signal); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.blanket-wake polygon { fill: rgba(242, 201, 76, .34); stroke: #8a6700; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.blanket-wake polygon { fill: rgba(242, 201, 76, .34); stroke: var(--pressure); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .course-legend { display: flex; flex-wrap: wrap; gap: 14px; min-height: 38px; padding: 10px 12px; border-top: 1px solid var(--ink); background: var(--sail); font-size: .72rem; font-weight: 700; }
 .course-legend span { display: flex; align-items: center; gap: 6px; }
 .legend-line { display: block; width: 24px; border-top: 3px solid; }
 .legend-line--actual { border-color: var(--signal); }
-.legend-line--coach { border-color: #a57900; border-top-style: dashed; }
+.legend-line--coach { border-color: var(--pressure); border-top-style: dashed; }
 .legend-line--hold { border-color: var(--graphite); border-top-style: dotted; }
 
 .briefing h2, .watch-list h2, .replay-panel h2 { margin: 8px 0 14px; font-size: 1.55rem; line-height: 1.35; letter-spacing: -.025em; }
@@ -161,7 +166,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .primary-action, .secondary-action, .tack-action, .pause-action { border: 2px solid var(--ink); cursor: pointer; font-weight: 800; }
 .primary-action { width: 100%; min-height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--sail); background: var(--ink); }
 .primary-action:hover { background: var(--sea-deep); }
-.primary-action:disabled { color: #849397; background: #d8dedd; border-color: #849397; cursor: not-allowed; }
+.primary-action:disabled { color: var(--graphite); background: var(--suite-tint); border-color: var(--rule); cursor: not-allowed; }
 
 .action-dock { position: sticky; z-index: 5; bottom: 0; display: grid; grid-template-columns: minmax(75px, 1fr) 82px 136px; gap: 8px; padding: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); background: var(--sail); border-top: 2px solid var(--ink); }
 .play-clock { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 3px; min-width: 0; }
@@ -172,7 +177,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .tack-action span, .tack-action small { display: block; }
 .tack-action span { font-size: .98rem; }
 .tack-action small { margin-top: 3px; font: 700 .58rem/1 "Arial Narrow", sans-serif; letter-spacing: .1em; }
-.tack-action:disabled { color: var(--graphite); background: #d5dcda; cursor: default; }
+.tack-action:disabled { color: var(--graphite); background: var(--suite-tint); cursor: default; }
 .text-action { min-height: 44px; grid-column: 1 / -1; border: 0; background: transparent; color: var(--graphite); padding: 6px; font-size: .72rem; text-decoration: underline; cursor: pointer; }
 .pause-action { min-height: 64px; padding: 4px; color: var(--ink); background: var(--sail); font-size: .72rem; }
 
@@ -217,7 +222,13 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .site-footer { display: grid; gap: 3px; padding: 18px 0 34px; color: var(--graphite); font-size: .65rem; line-height: 1.5; }
 .site-footer p { margin: 0; }
 .site-footer__notes { display: grid; gap: 3px; }
-.site-credit { color: var(--ink); font-weight: 800; letter-spacing: .04em; }
+@media print, (display-mode: fullscreen) {
+  .site-header, .site-footer, .skip-link { display: none; }
+}
+@media print {
+  :root { color-scheme: light !important; }
+}
+:fullscreen .site-header, :fullscreen .site-footer, :fullscreen .skip-link { display: none; }
 
 /* Training log — a waterproof coach sheet, not a generic dashboard. */
 .course-home { padding-top: 4px; }
@@ -345,8 +356,8 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-share__status:empty { display: none; }
 .free-share__url { width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--rule); color: var(--ink); background: var(--sail); font-size: .62rem; }
 
-.free-action-dock .tack-action:disabled { border-color: #849397; }
-.free-action-dock .pause-action:disabled { color: #68777a; border-color: var(--rule); background: #e7ebe9; cursor: default; }
+.free-action-dock .tack-action:disabled { border-color: var(--rule); }
+.free-action-dock .pause-action:disabled { color: var(--graphite); border-color: var(--rule); background: var(--suite-tint); cursor: default; }
 .free-reason-prompt { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(150px, .8fr) minmax(270px, 1.2fr); gap: 10px 16px; padding: 11px 0 12px; border-top: 4px solid var(--ink); border-bottom: 1px solid var(--ink); background: var(--sail); }
 .free-reason-prompt > div:first-child { padding: 2px 4px; }
 .free-reason-prompt span, .free-reason-prompt strong, .free-reason-prompt small { display: block; }
@@ -444,7 +455,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-shift-timing__trials button { width: 100%; min-height: 50px; padding: 7px 5px; border: 2px solid var(--ink); color: var(--ink); background: var(--sail); font-size: .58rem; font-weight: 800; line-height: 1.35; cursor: pointer; }
 .free-shift-timing__trials button:hover { color: var(--sail); background: var(--sea-deep); }
 .free-shift-timing__call { margin-top: 12px; padding: 11px 12px; border-left: 7px solid var(--wind); background: var(--suite-tint); }
-.free-shift-timing__call--hold { border-left-color: var(--sea-deep); background: #edf4f4; }
+.free-shift-timing__call--hold { border-left-color: var(--sea-deep); background: var(--suite-tint); }
 .free-shift-timing__call strong { display: block; font-size: .68rem; }
 .free-shift-timing__call p { margin: 5px 0 0; color: var(--graphite); font-size: .67rem; line-height: 1.65; }
 .free-shift-timing__checklist { display: grid; gap: 0; margin: 12px 0 10px; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
@@ -472,7 +483,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-practice-progress__history li > span:first-child { font-weight: 700; color: var(--sea-deep); margin-right: auto; }
 .free-practice-progress__history small { width: 100%; color: var(--graphite); font-size: .86rem; line-height: 1.6; }
 .free-practice-progress__next { padding: 13px 12px; border-left: 7px solid var(--wind); background: var(--suite-tint); }
-.free-practice-progress__next--transfer { border-left-color: var(--good); background: #edf7f2; }
+.free-practice-progress__next--transfer { border-left-color: var(--good); background: var(--positive-surface); }
 .free-practice-progress__next > span, .free-practice-progress__next > strong { display: block; }
 .free-practice-progress__next > span { color: var(--sea-deep); font: 800 .83rem/1 "Arial Narrow", "BIZ UDPGothic", sans-serif; letter-spacing: .08em; }
 .free-practice-progress__next > strong { margin-top: 6px; font-size: .82rem; line-height: 1.4; }
@@ -491,7 +502,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-replay-transport__time small { color: var(--graphite); font-size: .66rem; }
 .free-replay-transport__buttons { display: grid; grid-template-columns: 66px minmax(0, 1fr) 66px; gap: 5px; }
 .free-replay-transport__buttons button { min-height: 46px; border: 1px solid var(--ink); color: var(--ink); background: var(--sail); font-size: .68rem; font-weight: 800; cursor: pointer; }
-.free-replay-transport__buttons button:disabled { color: #849397; border-color: var(--rule); cursor: default; }
+.free-replay-transport__buttons button:disabled { color: var(--graphite); border-color: var(--rule); cursor: default; }
 .free-replay-transport__buttons .free-replay-transport__play { border-width: 2px; color: var(--sail); background: var(--sea-deep); font-size: .76rem; }
 .free-replay-speed { display: grid; grid-template-columns: 1fr repeat(3, 52px); gap: 5px; align-items: center; }
 .free-replay-speed > span { color: var(--graphite); font-size: .64rem; font-weight: 800; }
@@ -562,13 +573,13 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .concept-visual { min-width: 0; background: var(--sea); }
 .concept-diagram { display: block; width: 100%; max-height: 56vh; min-height: 300px; }
 .concept-water { fill: var(--sea); }
-.concept-grid-line { stroke: rgba(14, 110, 138, .15); }
-.concept-rungs line { stroke: rgba(11, 42, 58, .26); stroke-width: 1.5; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; transition: stroke 160ms ease, stroke-width 160ms ease; }
+.concept-grid-line { stroke: var(--grid); }
+.concept-rungs line { stroke: var(--rung); stroke-width: 1.5; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; transition: stroke 160ms ease, stroke-width 160ms ease; }
 .concept-rungs--highlighted line { stroke: var(--sea-deep); stroke-width: 2.5; }
-.concept-boat { fill: var(--sail); stroke: var(--ink); stroke-width: 2; }
+.concept-boat { fill: white; stroke: var(--hull); stroke-width: 2; }
 .concept-boat--active { fill: var(--signal); }
 .concept-diagram text { fill: var(--ink); font-size: 11px; font-weight: 800; }
-.concept-mark path { fill: var(--wind); stroke: var(--ink); stroke-width: 2; }
+.concept-mark path { fill: var(--wind); stroke: var(--hull); stroke-width: 2; }
 .diagram-wind line, .diagram-wind path { fill: none; stroke: var(--signal); stroke-width: 3; }
 .diagram-wind-label { font-size: 10px !important; }
 .return-arrow path { fill: none; stroke: var(--signal); stroke-width: 2; }
@@ -677,36 +688,36 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .race-signal-board .is-past { color: var(--ink); background: var(--wind); }
 .race-workspace { display: grid; border-top: 3px solid var(--ink); border-bottom: 2px solid var(--ink); }
 .race-board { position: relative; min-width: 0; background: var(--sea); }
-.race-board__status { position: absolute; z-index: 2; top: 10px; right: 10px; max-width: 138px; padding: 8px 9px; border: 1px solid var(--ink); color: var(--ink); background: rgba(247, 247, 243, .94); }
+.race-board__status { position: absolute; z-index: 2; top: 10px; right: 10px; max-width: 138px; padding: 8px 9px; border: 1px solid var(--ink); color: var(--ink); background: var(--suite-tint); }
 .race-board__status span, .race-board__status strong { display: block; }
 .race-board__status span { font-size: .55rem; font-weight: 800; line-height: 1.35; }
 .race-board__status strong { margin: 3px 0; font: 800 1.05rem/1 "Arial Narrow", sans-serif; }
 .race-board__chart { display: block; width: 100%; min-height: 520px; max-height: 76vh; }
 .race-water { fill: var(--sea); }
-.race-grid path { stroke: rgba(14, 110, 138, .13); stroke-width: .25; }
-.race-gust rect { fill: rgba(242, 201, 76, .32); stroke: #8a6900; stroke-width: .45; stroke-dasharray: 2 1; }
+.race-board pattern path { stroke: var(--grid); stroke-width: .25; }
+.race-gust rect { fill: rgba(242, 201, 76, .32); stroke: var(--pressure); stroke-width: .45; stroke-dasharray: 2 1; }
 .race-gust text, .race-current text, .race-mark-zone text, .race-start-line text, .race-wind-arrow text { fill: var(--ink); font-size: 2.2px; font-weight: 800; letter-spacing: .05em; }
 .race-current line { stroke: var(--sea-deep); stroke-width: .55; opacity: .7; }
-.race-current marker path { fill: var(--sea-deep); }
+.race-board marker path { fill: var(--sea-deep); }
 .race-mark-zone > circle:first-child { fill: rgba(242, 201, 76, .12); stroke: var(--signal); stroke-width: .5; stroke-dasharray: 1.2 1; }
-.race-mark { fill: var(--wind); stroke: var(--ink); stroke-width: .55; }
+.race-mark { fill: var(--wind); stroke: var(--hull); stroke-width: .55; paint-order: stroke fill; }
 .race-start-line > line { stroke: var(--signal); stroke-width: .65; stroke-dasharray: 1.5 1; }
 .race-start-line circle { fill: var(--signal); stroke: var(--ink); stroke-width: .4; }
-.race-start-line path { fill: var(--sail); stroke: var(--ink); stroke-width: .5; }
+.race-start-line path { fill: white; stroke: var(--hull); stroke-width: .5; }
 .race-start-line .race-committee-mast { stroke: var(--ink); stroke-width: .45; }
 .race-track { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .race-track--user { stroke: var(--signal); stroke-width: .8; }
-.race-boat path { stroke: var(--ink); stroke-width: .45; }
-.race-boat line { stroke: var(--ink); stroke-width: .35; }
-.race-boat--fleet path { fill: var(--sail); }
+.race-boat path { stroke: var(--hull); stroke-width: .45; }
+.race-boat line { stroke: var(--hull); stroke-width: .35; }
+.race-boat--fleet path { fill: white; }
 .race-boat--user path { fill: var(--signal); }
 .race-wind-arrow line, .race-wind-arrow path { fill: none; stroke: var(--signal); stroke-width: .75; }
 .race-board__legend { display: flex; flex-wrap: wrap; gap: 9px 13px; min-height: 42px; padding: 10px 11px; border-top: 1px solid var(--ink); background: var(--sail); font-size: .59rem; font-weight: 800; }
 .race-board__legend span { display: flex; align-items: center; gap: 5px; }
 .race-board__legend i { width: 16px; height: 6px; border: 1px solid var(--ink); }
 .race-board__legend .is-user { background: var(--signal); }
-.race-board__legend .is-fleet { background: var(--sail); }
-.race-board__legend .is-pressure { border-color: #8a6900; background: var(--wind); }
+.race-board__legend .is-fleet { background: white; }
+.race-board__legend .is-pressure { border-color: var(--pressure); background: var(--wind); }
 .race-board__legend .is-zone { border-color: var(--signal); border-style: dashed; }
 .race-console { min-width: 0; padding: 20px 2px 24px; border-top: 2px solid var(--ink); }
 .race-console__clock { display: grid; grid-template-columns: 1fr auto; align-items: end; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
@@ -726,10 +737,9 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .race-controls button strong { font-size: .78rem; }
 .race-controls button span { margin-top: 4px; color: var(--graphite); font-size: .56rem; }
 .race-controls button.is-primary { color: var(--sail); background: var(--signal); }
-.race-controls button.is-primary span { color: var(--sail); }
+.race-controls button:is(.is-primary, .is-tack, .is-recall) span { color: inherit; }
 .race-controls button.is-recall { border: 2px solid var(--signal); background: var(--wind); }
 .race-controls button.is-tack { color: var(--sail); background: var(--sea-deep); }
-.race-controls button.is-tack span { color: var(--sail); }
 .race-transport { display: grid; grid-template-columns: 1fr 1.5fr; gap: 6px; }
 .race-transport > button, .race-transport div button { min-height: 44px; border: 1px solid var(--rule); color: var(--ink); background: transparent; font-size: .65rem; font-weight: 800; cursor: pointer; }
 .race-transport div { display: grid; grid-template-columns: repeat(3, 1fr); }
@@ -796,12 +806,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
   .free-action-dock .tack-action { min-height: 54px; }
 }
 
-@media (max-width: 350px) {
-  .brand small { display: none; }
-  .header-lesson-tools { gap: 6px; }
-  .lesson-number { padding-left: 10px; }
-}
-
 @media (hover: hover) {
   .race-level-choice button:hover, .race-reflection__options button:hover { border-color: var(--ink); background: var(--suite-tint); }
   .race-glossary summary:hover { color: var(--sea-deep); }
@@ -858,21 +862,32 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation-duration: .01ms !important; }
 }
 
-/* Keep the race diagrams on a light chart so sail, wind and track colors stay distinct. */
+/* Use the same boat and mark colours as the descriptions, on either water colour. */
 .course-board, .race-board, .concept-diagram {
-  color-scheme: light;
-  --ink: #0b2a3a;
-  --graphite: #55707b;
-  --sea: #d7e9ea;
+  --ink: #102e4e;
+  --graphite: #466574;
+  --sea: #e4f3f8;
   --sea-deep: #0e6e8a;
-  --sail: #fff;
+  --grid: #2067911a;
+  --rung: #31618055;
+  --hull: #102e4e;
   --wind: #f2c94c;
-  --signal: #c53e11;
-  --good: #18735d;
+  --pressure: #8a6900;
   color: var(--ink);
+}
+@media screen {
+  :root[data-theme="dark"] :is(.course-board, .race-board, .concept-diagram) {
+    --ink: #e1f4ff;
+    --graphite: #b8cfe0;
+    --sea: #112f44;
+    --sea-deep: #77d8ff;
+    --grid: #9ad9fe16;
+    --rung: #a5d6f45e;
+    --pressure: #ffda68;
+  }
 }
 .course-home, .free-workspace__course, .free-workspace__controls { min-width: 0; }
 .lesson-index__copy small { color: var(--graphite); line-height: 1.7; }
@@ -915,9 +930,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-live-speed button.is-active, .race-transport button.is-active { background: var(--suite-action); border-color: var(--suite-action); color: #fff; }
 .coach-note__tape { transform: none; }
 @media (max-width: 759px) {
-  .site-header { min-height: 76px; }
-  .brand small { font-size: 12px; }
-  .lesson-number { display: none; }
   .free-workspace__course { position: static; }
   .free-simulation--playing .course-map { height: min(44dvh, 390px); }
   .free-reason-prompt { grid-template-columns: 1fr; }
@@ -949,12 +961,12 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .ladder-rungs .opponent-rung { stroke: var(--sea-deep); stroke-width: 1.7; }
 .boat-leader, .boat-anchor { stroke: var(--ink); stroke-width: 2; }
 .boat-label__text { fill: var(--ink); font-size: 21px; font-weight: 800; }
-.vessel--user .boat-label__text { fill: #fff; }
-.track--reference, .reference-point { stroke: #653398; stroke-width: 3; stroke-dasharray: 6 6; }
-.reference-point { fill: white; stroke-dasharray: none; }
-.legend-line--reference { border-color: #653398; border-top-style: dashed; }
+.vessel--user .boat-label__text { fill: var(--sail); }
+.track--reference, .reference-point { stroke: var(--reference); stroke-width: 3; stroke-dasharray: 6 6; }
+.reference-point { fill: var(--sail); stroke-dasharray: none; }
+.legend-line--reference { border-color: var(--reference); border-top-style: dashed; }
 .course-legend, .course-notice { display: flex; gap: 6px 14px; flex-wrap: wrap; padding: 6px 10px; min-height: 0; font-size: 12px; font-weight: 700; }
-.course-notice { background: #fff1c7; color: var(--ink); }
+.course-notice { background: var(--warning-surface); color: var(--ink); }
 .free-decision-bar { min-height: 56px; }
 .free-decision-bar small { font: 700 11px/1.4 var(--suite-type); letter-spacing: 0; }
 .free-decision-bar strong, .free-simulation--playing .free-decision-bar strong { font-size: 14px; margin-top: 2px; }
@@ -1092,6 +1104,7 @@ h2.decision-caption { display: flex; gap: 2px 12px; flex-wrap: wrap; }
   .simulation-lesson .timeline-readout strong { font-size: 17px; }
   .simulation-lesson .timeline-readout span { font-size: 12px; }
   .race-board__chart { height: min(39dvh, 370px); }
+  .race-workspace .race-board__chart :is(.race-wind-arrow, .race-current) text { font-size: 5.8px; }
   .race-console { padding-top: 4px; }
   .race-console__clock { padding: 5px 0; }
   .race-console__clock strong { font-size: 23px; }
@@ -1108,8 +1121,8 @@ h2.decision-caption { display: flex; gap: 2px 12px; flex-wrap: wrap; }
   .race-replay-events { max-height: 138px; }
 }
 .race-compare { color: var(--suite-title); background: var(--suite-tint); padding: 8px; font-size: 14px; font-weight: 700; line-height: 1.6; }
-.race-track--previous { stroke: #653398; stroke-dasharray: 2 1.5; stroke-width: 1.35; }
-.race-board__legend .legend-line--reference { border: 0; border-top: 2px dashed #653398; height: 2px; }
+.race-track--previous { stroke: var(--reference); stroke-dasharray: 2 1.5; stroke-width: 1.35; }
+.race-board__legend .legend-line--reference { border: 0; border-top: 2px dashed var(--reference); height: 2px; }
 @media (max-width: 460px) {
   .free-practice-progress__current { grid-template-columns: 1fr 1fr; }
   .free-practice-progress__current > div:first-child { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; padding-block: 6px; border-bottom: 1px solid var(--rule); }

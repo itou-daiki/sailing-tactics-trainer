@@ -1,7 +1,5 @@
-/* Shared Dit-Lab shell and a light nautical chart, also in dark mode. */
-:root { --selection: light-dark(var(--dit-selected), #153658); }
+/* Shared Dit-Lab shell and practice controls. */
 .app { max-width: calc(1136px + 2 * var(--dit-gutter)); padding-inline: var(--dit-gutter); }
-.site-header { min-height: 88px; }
 .brand strong { font: 700 32px/1 var(--dit-numeric); letter-spacing: .015em; }
 .site-header nav { display: flex; gap: 16px; }
 .site-header nav button, .resume-log {
@@ -10,33 +8,30 @@
 }
 .site-header nav button:hover, .resume-log:hover { text-decoration: underline; }
 button, select, input { font-variant-numeric: tabular-nums; }
-.app button:not(.brand,.text-action,.free-drill,.resume-log) { border-radius: var(--dit-radius); }
+.app button:not(.brand,.text-action,.free-drill,.resume-log,[data-dit-theme-toggle]) { border-radius: var(--dit-radius); }
 .app button:not(.text-action,.brand) { min-height: 44px; }
 .app :is(.primary-action,.dit-action,.secondary-action,.pause-action,.race-start-action) { font: 700 16px/1.45 var(--dit-ui); }
 .app .dit-action { padding: 12px 18px; }
 .app button:enabled:where(.primary-action,.dit-action,.race-start-action,.tack-action):hover { background: var(--dit-deep); color: white; }
 .app input[type=range] { accent-color: var(--suite-title); cursor: pointer; }
-.app button[aria-pressed=true]:not(.race-controls *) {
+.app button[aria-pressed=true]:not(.race-controls *,[data-dit-theme-toggle]) {
   color: var(--suite-title); background: var(--selection); font-weight: 700;
   border-color: var(--suite-title); box-shadow: inset 0 0 0 1px var(--suite-title);
 }
 .site-footer, .lesson-index__copy small, .course-principle p { font-size: 14px; }
-.course-board { --sea: #e4f3f8; --signal: #bd420d; --ink: #102e4e; font-variant-numeric: tabular-nums; }
+.course-board { font-variant-numeric: tabular-nums; }
 .course-map { overflow: hidden; }
-.course-board .chart-grid { stroke: #2067911a; }
-.ladder-rungs line { stroke: #31618055; stroke-width: 1; stroke-dasharray: 7 6; }
-.ladder-rungs .opponent-rung { stroke: #167299; }
 .boat { stroke-width: 1.5; }
-.vessel--user .boat__mast { stroke: white; }
+.vessel--user .boat__mast { stroke: var(--sail); }
 .boat-label--user { stroke: var(--signal); }
 .boat-label__text { font-weight: 700; }
-.wind-dial circle { fill: white; stroke: #789db7; stroke-width: 1.5; }
+.wind-dial circle { fill: var(--sail); stroke: #789db7; stroke-width: 1.5; }
 .wind-dial > path { stroke: #789db7; stroke-width: 1.5; }
 .wind-dial text { fill: var(--ink); font: 700 20px var(--dit-ui); }
-.turn-dot { fill: white; stroke: var(--signal); stroke-width: 3; }
-.course-board__readout { background: white; padding: 8px 12px; border: 1px solid var(--dit-line); font-size: 14px; }
+.turn-dot { fill: var(--sail); stroke: var(--signal); stroke-width: 3; }
+.course-board__readout { padding: 8px 12px; border: 1px solid var(--rule); font-size: 14px; }
 .course-board__readout strong { font-size: 18px; }
-.course-board .course-legend { font-size: 14px; border: 1px solid var(--dit-line); gap: 8px 16px; }
+.course-board .course-legend { font-size: 14px; border: 1px solid var(--rule); gap: 8px 16px; }
 .course-legend .legend-line { flex-shrink: 0; }
 
 /* The map and the first sailing choice share a single exercise. */
@@ -75,7 +70,7 @@ button, select, input { font-variant-numeric: tabular-nums; }
   background: transparent; text-align: left; color: var(--ink); align-items: center; cursor: pointer;
 }
 .training-paths button + button { border-left: 1px solid var(--rule); }
-.training-paths svg { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+.training-paths svg { display: block; width: 100%; height: auto; aspect-ratio: 68/60; fill: none; stroke: var(--ink); stroke-width: 1.8; }
 .training-paths button:hover { background: var(--suite-tint); }
 .training-paths button > span { display: grid; gap: 6px; }
 .training-paths small { color: var(--graphite); font-size: 14px; font-weight: 500; }
@@ -86,12 +81,10 @@ button, select, input { font-variant-numeric: tabular-nums; }
 .training-log__heading > span, .lesson-index__meta :is(small,strong) { font-size: 14px; }
 .lesson-index__copy strong { font-size: 16px; }
 @media (max-width: 860px) {
-  .site-header { min-height: 72px; }
+  .site-header { min-height: 72px; column-gap: 12px; }
   .brand strong { font-size: 24px; }
   .brand small { font-size: 12px; }
   .brand-lockup { gap: 6px; }
-  .site-header nav { gap: 8px; }
-  .site-header nav button { font-size: 13px; }
   .launch { grid-template-columns: 1fr; padding: 20px 0 16px; gap: 16px; max-width: 560px; margin: auto; }
   .launch-copy, .launch-actions { width: 100%; }
   .launch-copy h1 { font-size: clamp(21px, 5.4vw, 27px); margin: 4px 0 12px; }
@@ -110,16 +103,22 @@ button, select, input { font-variant-numeric: tabular-nums; }
   .training-paths button > span { gap: 4px; }
   .lesson-index__meta :is(small,strong) { font-size: 12px; }
 }
+@media (max-width: 580px) {
+  .site-header { grid-template-columns: minmax(0, 1fr) 44px; gap: 4px 6px; padding-block: 8px 4px; }
+  .site-header [data-dit-theme-toggle] { grid-area: 1 / 2; }
+  .site-header nav, .header-lesson-tools { grid-column: 1 / -1; justify-content: space-between; }
+  .lesson-number span { writing-mode: horizontal-tb; }
+  .lesson-number { padding: 0; border: 0; }
+  .lesson-number strong { font-size: 16px; }
+  .launch { padding-top: 12px; gap: 12px; }
+}
 @media (max-width: 460px) {
-  .site-header nav button + button { display: none; }
   .course-board__readout { padding: 6px; font-size: 12px; }
   .course-board__readout strong { font-size: 15px; }
   .course-board .course-legend { font-size: 12px; gap: 6px; }
 }
 @media (max-width: 360px) {
-  .site-header .dit-lab { width: 40px; height: 40px; }
-  .site-header .dit-lab img { width: 68px; height: 68px; }
-  .brand small { font-size: 11px; }
+  .brand small { display: none; }
   .leg-switch button, .example-compare :is(span,button) { font-size: 13px; }
 }
 
@@ -236,7 +235,7 @@ button, select, input { font-variant-numeric: tabular-nums; }
 .finish-table th:first-child { text-align: left; }
 .finish-table thead { color: var(--graphite); background: var(--suite-tint); }
 .finish-table tbody tr:first-child th { color: var(--signal); }
-.finish-table tbody tr+tr th { color: light-dark(#673997,#d2aaff); }
+.finish-table tbody tr+tr th { color: var(--reference); }
 .finish-table td { white-space: nowrap; }
 .free-replay .free-practice-progress { margin: 8px 0; border-top-width: 2px; border-bottom: 0; }
 .free-practice-progress .run-note, .free-practice-progress .run-conditions { font-size: 14px; }
@@ -247,8 +246,8 @@ button, select, input { font-variant-numeric: tabular-nums; }
 .free-practice-progress__current + .history-calls { margin-top: 8px; }
 .free-practice-progress__history li { align-items: center; }
 .free-practice-progress__history li[aria-current] {
-  background: var(--dit-selected); padding-inline: 12px 8px;
-  border-left: 3px solid var(--dit-blue);
+  background: var(--selection); padding-inline: 12px 8px;
+  border-left: 3px solid var(--suite-title);
 }
 .free-practice-progress__history .history-evidence { width: auto; }
 .free-practice-progress__history .history-compare { margin-top: 2px; }
@@ -333,14 +332,11 @@ button, select, input { font-variant-numeric: tabular-nums; }
 .race-console .race-controls .is-primary { color: white; background: var(--dit-blue); }
 .race-console .race-controls .is-tack { background: var(--selection); color: var(--suite-title); }
 .race-console .race-controls button:disabled { color: var(--graphite); background: var(--suite-tint); }
-.race-board .race-water { fill: #e4f3f8; }
-.race-board__status { background: #f5f8fc; }
 .diagnostic-question .answer-options { border-color: var(--rule); }
 .answer-option { font-size: 15px; gap: 10px; }
 .confidence-field > div { gap: 6px; }
 .confidence-field legend, .diagnostic-situation, .confidence-choice { font-size: 14px; }
 .confidence-choice { border: 1px solid var(--rule); }
-.concept-diagram { --sea: #e4f3f8; }
 .concept-question-panel { border-color: var(--rule); }
 .diagnostic-question .primary-action:disabled { background: var(--suite-tint); color: var(--graphite); border: 1px solid var(--rule); }
 @media (max-width: 760px) {

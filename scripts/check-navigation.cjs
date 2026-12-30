@@ -178,6 +178,27 @@ const assert = require("node:assert/strict");
     const selected = el('.free-practice-progress__history [aria-current="true"]');
     assert.match(await selected.innerText(), /3走前.*比較中.*9秒・風の振れ.*27秒・相手/s);
     assert.doesNotMatch(await selected.innerText(), /根拠あり/);
+    // The selected row used to keep a pale background under nearly white text.
+    const playhead = await slider.inputValue();
+    for (const mode of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: mode });
+      await page.waitForFunction(value => document.documentElement.dataset.theme === value, mode);
+      const ratios = await selected.evaluate(row => {
+        const luminance = rgb => {
+          const [r, g, b] = rgb.match(/\d+/g).map(n => Number(n) / 255)
+            .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+          return .2126 * r + .7152 * g + .0722 * b;
+        };
+        const bg = luminance(getComputedStyle(row).backgroundColor);
+        return [":scope > span", ".history-calls span", ".history-evidence"].map(selector => {
+          const fg = luminance(getComputedStyle(row.querySelector(selector)).color);
+          return (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05);
+        });
+      });
+      assert.ok(ratios.every(r => r >= 4.5), mode + " history contrast: " + ratios);
+      assert.equal(await picker.inputValue(), "past-3");
+      assert.equal(await slider.inputValue(), playhead);
+    }
     await button(/3走前の9秒・風の振れ/).tap();
     assert.equal(await el(".ghost-tracks,.finish-table,.lead-chart,.free-mark-result").count(), 0);
     await el(".inspection-return").tap();

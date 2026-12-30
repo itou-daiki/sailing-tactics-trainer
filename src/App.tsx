@@ -130,16 +130,21 @@ export default function App() {
         event.preventDefault();
         document.getElementById("main-content")?.focus();
       }}>本文へ移動</a>
-      <main id="main-content" tabIndex={-1} className="app">
+      <div className="app">
         <header className="site-header">
           <div className="brand-lockup">
-            <a className="dit-lab" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer" aria-label="DIT-Lab（新しいタブで開く）">
-              <img src={`${import.meta.env.BASE_URL}dit-lab.png`} alt="" />
+            <a data-dit-logo="" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer">
+              <img src={`${import.meta.env.BASE_URL}dit-lab.svg`} alt="Dit-Lab." />
             </a>
-            <button type="button" className="brand" onClick={openCourse}>
-              <strong>SHIFT</strong>
-              <small>420 セーリング戦術練習</small>
-            </button>
+            <div className="brand-copy">
+              <button type="button" className="brand" onClick={openCourse}>
+                <strong>SHIFT</strong>
+                <small>420 セーリング戦術練習</small>
+              </button>
+              <a data-dit-credit="header" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">
+                Created by Dit-Lab,(Daiki ITO)
+              </a>
+            </div>
           </div>
           {lesson || isFreeSimulation || isRaceSimulation ? (
             <div className="header-lesson-tools">
@@ -155,49 +160,54 @@ export default function App() {
               <button onClick={openRaceSimulation}>艇団練習</button>
             </nav>
           )}
+          <button type="button" data-dit-theme-toggle="" aria-label="ダークモード" aria-pressed="false" />
         </header>
 
-        {!lesson && !isFreeSimulation && !isRaceSimulation ? (
-          <CourseHome
-            saved={saved}
-            progress={progress}
-            onOpenLesson={openLesson}
-            onOpenFreeSimulation={openFreeSimulation}
-            onOpenRaceSimulation={openRaceSimulation}
-          />
-        ) : null}
+        <main id="main-content" tabIndex={-1}>
+          {!lesson && !isFreeSimulation && !isRaceSimulation ? (
+            <CourseHome
+              saved={saved}
+              progress={progress}
+              onOpenLesson={openLesson}
+              onOpenFreeSimulation={openFreeSimulation}
+              onOpenRaceSimulation={openRaceSimulation}
+            />
+          ) : null}
 
-        {lesson?.kind === "concept" ? (
-          <ConceptLesson
-            key={lesson.id}
-            lesson={lesson}
-            onRecord={saveAttempt}
-            onOpenLesson={openLesson}
-            onBack={openCourse}
-          />
-        ) : null}
+          {lesson?.kind === "concept" ? (
+            <ConceptLesson
+              key={lesson.id}
+              lesson={lesson}
+              onRecord={saveAttempt}
+              onOpenLesson={openLesson}
+              onBack={openCourse}
+            />
+          ) : null}
 
-        {lesson?.kind === "simulation" ? (
-          <SimulationLesson
-            key={lesson.id}
-            lesson={lesson}
-            onRecord={saveAttempt}
-            onOpenLesson={openLesson}
-            onBack={openCourse}
-          />
-        ) : null}
+          {lesson?.kind === "simulation" ? (
+            <SimulationLesson
+              key={lesson.id}
+              lesson={lesson}
+              onRecord={saveAttempt}
+              onOpenLesson={openLesson}
+              onBack={openCourse}
+            />
+          ) : null}
 
-        {isFreeSimulation ? <FreeSimulation launch={launch} onBack={openCourse} /> : null}
-        {isRaceSimulation ? <RaceSimulation onBack={openCourse} /> : null}
+          {isFreeSimulation ? <FreeSimulation launch={launch} onBack={openCourse} /> : null}
+          {isRaceSimulation ? <RaceSimulation onBack={openCourse} /> : null}
+        </main>
 
         <footer className="site-footer">
           <div className="site-footer__notes">
             <p>420教育用モデル v0.4　｜　1艇身 = 4.2m</p>
             <p>判断の練習用です。実際の海面では波・潮・艇速差も考えます。</p>
           </div>
-          <p className="site-credit">Created by Dit-Lab,(Daiki ITO)</p>
+          <a data-dit-credit="footer" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">
+            Created by Dit-Lab,(Daiki ITO)
+          </a>
         </footer>
-      </main>
+      </div>
     </>
   );
 }

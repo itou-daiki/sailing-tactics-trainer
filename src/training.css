@@ -240,6 +240,18 @@ button, select, input { font-variant-numeric: tabular-nums; }
 .finish-table td { white-space: nowrap; }
 .free-replay .free-practice-progress { margin: 8px 0; border-top-width: 2px; border-bottom: 0; }
 .free-practice-progress .run-note, .free-practice-progress .run-conditions { font-size: 14px; }
+.history-calls {
+  display: flex; width: 100%; flex-wrap: wrap; gap: 4px 12px;
+  font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums;
+}
+.free-practice-progress__current + .history-calls { margin-top: 8px; }
+.free-practice-progress__history li { align-items: center; }
+.free-practice-progress__history li[aria-current] {
+  background: var(--dit-selected); padding-inline: 12px 8px;
+  border-left: 3px solid var(--dit-blue);
+}
+.free-practice-progress__history .history-evidence { width: auto; }
+.free-practice-progress__history .history-compare { margin-top: 2px; }
 @media (max-width: 920px) {
   .free-workspace { grid-template-columns: minmax(0, 1fr); padding-top: 8px; gap: 16px; }
   .free-workspace__course { position: static; }

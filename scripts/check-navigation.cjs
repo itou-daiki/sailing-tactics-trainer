@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
     timeout: 90000, executablePath: engine === webkit ? process.env.WEBKIT_PATH : undefined,
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(90000);
     const url = `http://127.0.0.1:${process.env.PORT || 5173}/sailing-tactics-trainer/`;
     const errors = [];
@@ -107,6 +107,8 @@ const assert = require("node:assert/strict");
       await at("end");
     };
     await sail(13);
+    await el(".trial-list").first().getByRole("button", { name: /4秒早く/ }).tap();
+    assert.match(await el(".course-legend").innerText(), /仮想9秒.*今回13秒/);
     await press(/同じ条件で最初から/);
     await sail(9);
     const picker = el(".compare-picker select");
@@ -159,8 +161,45 @@ const assert = require("node:assert/strict");
     assert.equal(await slider.inputValue(), "59");
     assert.equal(await el(".ghost-tracks").count(), 1);
     assert.equal((await log()).length, 3);
+
+    // Of two runs with the same setup choose the older one (9s), then
+    // reproduce the newer one's inputs (13s). The two are not interchangeable.
+    await resize(390);
+    await press(/^条件を変える$/);
+    await press(/すばやい.*風の変化速度/);
+    await press(/この条件でシミュレーション/);
+    await at("end");
+    await el(".run-filter input").press("Space");
+    await button(/^2走前の条件に戻す$/).tap();
+    await press(/この条件でシミュレーション/);
+    await sail(13);
+    await el('option[value="past-4"]').waitFor({ state: "attached" });
+    assert.equal(await picker.inputValue(), "past-3");
+    const selected = el('.free-practice-progress__history [aria-current="true"]');
+    assert.match(await selected.innerText(), /3走前.*比較中.*9秒・風の振れ.*27秒・相手/s);
+    assert.doesNotMatch(await selected.innerText(), /根拠あり/);
+    await button(/3走前の9秒・風の振れ/).tap();
+    assert.equal(await el(".ghost-tracks,.finish-table,.lead-chart,.free-mark-result").count(), 0);
+    await el(".inspection-return").tap();
+    assert.equal(await slider.inputValue(), "9");
+    const saved = await log();
+    await press(/← コース/);
+    await el(".course-home").waitFor();
+    await page.reload();
+    await press(/直近の走りを開く/);
+    assert.equal(await picker.inputValue(), "past-3");
+    assert.equal(await slider.inputValue(), "9");
+    assert.deepEqual(await log(), saved);
+    // Changing the selection is a correction, not a new run.
+    await picker.selectOption("past-4");
+    assert.match(await selected.innerText(), /4走前.*13秒・風の振れ/s);
+    await press(/← コース/);
+    await el(".course-home").waitFor();
+    await press(/直近の走りを開く/);
+    assert.equal(await picker.inputValue(), "past-4");
+    assert.deepEqual(await log(), saved);
     assert.deepEqual(errors, []);
-    console.log(engine.name(), "example, interruption, three runs, reopening and common-time controls passed");
+    console.log(engine.name(), "example, interruption, chosen run, reopening and common-time controls passed");
   } finally {
     await browser.close();
   }

@@ -1,4 +1,4 @@
-import { readPracticeHistory, type Launch } from "./practiceStorage";
+import { readPracticeHistory, readReplayView, saveReplayView, type Launch } from "./practiceStorage";
 import { usePauseOnLeave } from "./usePauseOnLeave";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CourseBoard, type CourseComparison } from "./CourseBoard";
@@ -35,11 +35,14 @@ import {
 import {
   PRACTICE_HISTORY_STORAGE_KEY,
   createPracticeAttempt,
+  findComparisonRun,
   getPracticeRecommendation,
   getPreviousRuns,
+  getRecordedCalls,
   getComparableRuns,
   isSamePracticeConfig,
   recordPracticeAttempt,
+  type PracticeAttempt,
   type PracticeHistory,
   type PracticeRecommendation,
 } from "../domain/practiceHistory";
@@ -571,16 +574,29 @@ function describeConditions(config: FreeScenarioConfig) {
   ].join(" / ");
 }
 
+function RecordedCalls({ attempt }: { attempt: PracticeAttempt }) {
+  const calls = getRecordedCalls(attempt);
+  if (!calls) return null;
+  return (
+    <div className="history-calls">
+      {calls.length ? calls.map(call => (
+        <span key={call.time}>{call.time}秒・{getReasonLabel(call.reason)}</span>
+      )) : "操作なし"}
+    </div>
+  );
+}
+
 function PracticeProgress({
-  comparable, onCompare, onRestore,
+  comparable, selectedId, onCompare, onRestore,
   saved,
   history,
   recommendation,
   onStartNext,
 }: {
   comparable: ReturnType<typeof getComparableRuns>;
+  selectedId?: string;
   onCompare: (id: string, second: number) => void;
-  onRestore: (config: FreeScenarioConfig) => void;
+  onRestore: (attempt: PracticeAttempt) => void;
   saved: boolean;
   history: PracticeHistory;
   recommendation: PracticeRecommendation | null;
@@ -602,7 +618,7 @@ function PracticeProgress({
       <p className="run-conditions">今回　{describeConditions(current.config)}</p>
       <div className="free-practice-progress__current">
         <div>
-          <span>根拠を確認</span>
+          <span>記録と合う根拠</span>
           <strong>
             {current.maneuverCount === 0
               ? "操作なし"
@@ -620,7 +636,8 @@ function PracticeProgress({
           </strong>
         </div>
       </div>
-      <p className="run-note">差は各走の終了時点です。プラスでもマーク到達とは限りません。</p>
+      {current.maneuverCount > 0 && <RecordedCalls attempt={current} />}
+      <p className="run-note">艇身は各走の終了時に相手と比べた差です。プラスでもマーク到達とは限りません。</p>
       {previous.length > 0 && (
         <>
           <label className="run-filter">
@@ -629,27 +646,32 @@ function PracticeProgress({
           </label>
           {!visible.length && <p className="run-note">同じ条件での過去の記録はありません。</p>}
           <ol className="free-practice-progress__history" aria-label="過去の走りとの比較">
-            {visible.map(({ attempt, runsAgo, sameConditions }) => (
-              <li key={runsAgo}>
-                <span>{runsAgo}走前 ・ {sameConditions ? "同じ条件" : "別の条件"}</span>
-                <strong>{getMarkResultLabel(attempt.markResult)}</strong>
-                <span>{formatBoatDifference(attempt.relativeGain)}</span>
-                <small>
-                  {attempt.maneuverCount === 0
-                    ? "操作なし"
-                    : `根拠あり ${attempt.supportedCallCount}/${attempt.maneuverCount}回`}
+            {visible.map(({ attempt, runsAgo, sameConditions }) => {
+              const id = `past-${runsAgo}`;
+              const selected = selectedId === id;
+              return (
+                <li key={runsAgo} aria-current={selected || undefined}>
+                  <span>{runsAgo}走前 ・ {selected ? "比較中" : sameConditions ? "同じ条件" : "別の条件"}</span>
+                  <strong>{getMarkResultLabel(attempt.markResult)}</strong>
+                  <span>{formatBoatDifference(attempt.relativeGain)}</span>
+                  <RecordedCalls attempt={attempt} />
                   {!sameConditions && <>
-                    {" ｜ "}{describeConditions(attempt.config)}
+                    <small>{describeConditions(attempt.config)}</small>
                     <button type="button" className="history-compare history-restore"
-                      onClick={() => onRestore(attempt.config)}>{runsAgo}走前の条件に戻す</button>
+                      onClick={() => onRestore(attempt)}>{runsAgo}走前の条件に戻す</button>
                   </>}
                   {sameConditions && (comparable.some(c => c.runsAgo === runsAgo)
-                    ? <button type="button" className="history-compare" onClick={() => onCompare(`past-${runsAgo}`, 0)}>この走りと再生する ↑</button>
-                    : " ｜ 再現できる操作記録がないため要約のみ")}
-
-                </small>
-              </li>
-            ))}
+                    ? <button type="button" className="history-compare" onClick={() => onCompare(id, 0)}>
+                        <span className="visually-hidden">{runsAgo}走前の走り・</span>
+                        {selected ? "比較の最初に戻る" : "この走りと比較する"} ↑
+                      </button>
+                    : <small>再現できる操作記録がないため要約のみ</small>)}
+                  {attempt.maneuverCount > 0 && <small className="history-evidence">
+                    記録と合う根拠 {attempt.supportedCallCount}/{attempt.maneuverCount}回
+                  </small>}
+                </li>
+              );
+            })}
           </ol>
         </>
       )}
@@ -1292,6 +1314,7 @@ function FreeSetup({
 interface ReferenceRun {
   id: string;
   label: string;
+  legend?: string;
   replay: FreeScenarioReplay;
   calls?: ManeuverReasonCall[];
 }
@@ -1387,6 +1410,8 @@ function RunComparison({
 
 export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?: Launch }) {
   const restored = launch?.review;
+  const [view] = useState(() => restored && readReplayView(restored));
+  const [baselineRun, setBaselineRun] = useState<PracticeAttempt>();
   // Lazy initialization keeps shared-link parsing to the component's initial setup.
   // Source: https://react.dev/reference/react/useState#avoiding-recreating-the-initial-state
   const [initialSetup] = useState<InitialFreeSetup>(() => launch
@@ -1405,7 +1430,7 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
     setResumeAfterReason(false);
     setIsReplayPlaying(false);
   }, []));
-  const [time, setTime] = useState(restored?.replay.endTime ?? 0);
+  const [time, setTime] = useState(view?.time ?? restored?.replay.endTime ?? 0);
   const [isPaused, setIsPaused] = useState(false);
   const [liveSpeed, setLiveSpeed] = useState(1);
   const [isReplayPlaying, setIsReplayPlaying] = useState(false);
@@ -1414,7 +1439,7 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
   const [maneuverReasonCalls, setManeuverReasonCalls] = useState<ManeuverReasonCall[]>(restored?.calls ?? []);
   const [reasonPromptTime, setReasonPromptTime] = useState<number | null>(null);
   const [resumeAfterReason, setResumeAfterReason] = useState(false);
-  const [referenceId, setReferenceId] = useState<string | null>(null);
+  const [referenceId, setReferenceId] = useState<string | null>(view?.referenceId ?? null);
   const [inspection, setInspection] = useState<DecisionSelection | null>(null);
   const [historySaved, setHistorySaved] = useState(true);
   const [practiceHistory, setPracticeHistory] = useState<PracticeHistory>(() => restored?.history ?? readPracticeHistory());
@@ -1475,6 +1500,7 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
         options.push({
           id: `point-${point.time}-${trial.offset}`,
           label: `${point.maneuverNumber}回目を4秒${trial.offset < 0 ? "早く" : "遅く"}`,
+          legend: `仮想${trial.maneuverTime}秒（今回${point.time}秒）`,
           replay: runFreeScenario(activeConfig, trial.maneuverTimes),
         });
       }
@@ -1483,10 +1509,26 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
     if (winningRouteReplay) options.push({ id: "example", label: "操作例", replay: winningRouteReplay });
     return options;
   }, [phase, previousRuns, maneuverReviews, activeConfig, userManeuverTimes, baseline, winningRouteReplay]);
-  const reference = referenceId === "none" ? undefined
-    : references.find(option => option.id === referenceId) ?? references[0];
+  // Only a fresh run without a chosen baseline may default to the latest match.
+  const reference = referenceId === null ? references[0] : references.find(option => option.id === referenceId);
+  const unavailable = referenceId !== null && referenceId !== "none" && !reference;
+  const lastView = useRef<Parameters<typeof saveReplayView>[0] | null>(null);
+  useEffect(() => {
+    if (phase === "replay") {
+      lastView.current = { history: practiceHistory, time, referenceId: referenceId ?? reference?.id ?? "none" };
+    }
+  }, [phase, practiceHistory, time, referenceId, reference]);
+  useEffect(() => {
+    if (phase !== "replay") return;
+    const save = () => { if (lastView.current) saveReplayView(lastView.current); };
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, [phase]);
   const comparisons: CourseComparison[] = reference && time <= reference.replay.endTime
-    ? [{ replay: reference.replay, variant: "reference", label: reference.label }] : [];
+    ? [{ replay: reference.replay, variant: "reference", label: reference.legend ?? reference.label }] : [];
   const difference = reference && compareRunsAt(activeConfig, replay, reference.replay, time);
   const decision = maneuverReviews.find(point => point.time === time);
   const referenceCalls = reference?.calls;
@@ -1548,6 +1590,11 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
     const latest = historySaved ? readPracticeHistory(practiceHistory) : practiceHistory;
     const nextHistory = recordPracticeAttempt(latest, attempt);
     setPracticeHistory(nextHistory);
+    if (baselineRun && isSamePracticeConfig(baselineRun.config, activeConfig)) {
+      const runsAgo = findComparisonRun(nextHistory, baselineRun);
+      setReferenceId(runsAgo === null ? "unavailable" : `past-${runsAgo}`);
+    }
+    setBaselineRun(undefined);
     // localStorage is used only as an on-device practice log. Browsers may deny
     // storage, so the current session continues even when persistence fails.
     // Source: https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage
@@ -1557,7 +1604,7 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
     } catch {
       setHistorySaved(false);
     }
-  }, [activeConfig, activePlannedTime, historySaved, maneuverReviews, phase, practiceHistory, replay, runId]);
+  }, [activeConfig, activePlannedTime, baselineRun, historySaved, maneuverReviews, phase, practiceHistory, replay, runId]);
 
   const start = (config = draftConfig, plannedTime = draftPlannedTime) => {
     setRunId((id) => id + 1);
@@ -1596,7 +1643,8 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
     setResumeAfterReason(false);
   };
 
-  const changeConditions = (config: FreeScenarioConfig) => {
+  const changeConditions = (config: FreeScenarioConfig, source?: PracticeAttempt) => {
+    setBaselineRun(source ?? (phase === "playing" ? baselineRun : undefined));
     setDraftConfig(config);
     setDraftPlannedTime(isSamePracticeConfig(config, activeConfig)
       ? activePlannedTime : DEFAULT_PLAN_TIME);
@@ -1910,6 +1958,7 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
           {phase === "replay" && !inspection ? (
             <section className="free-replay" aria-labelledby="free-replay-heading">
               <h2 id="free-replay-heading" className="visually-hidden">操作の結果を確認する</h2>
+              {unavailable && <p role="status">選んだ記録を再現できないため、今回だけを表示しています。</p>}
               <div className={`free-mark-result free-mark-result--${replay.markResult}`}>
                 <span>今回の結果</span>
                 <strong>
@@ -1934,8 +1983,9 @@ export function FreeSimulation({ onBack, launch }: { onBack: () => void; launch?
                 saved={historySaved}
                 history={practiceHistory}
                 comparable={previousRuns}
+                selectedId={reference?.id}
                 onCompare={compare}
-                onRestore={changeConditions}
+                onRestore={attempt => changeConditions(attempt.config, attempt)}
                 recommendation={practiceRecommendation}
                 onStartNext={startRecommendedPractice}
               />

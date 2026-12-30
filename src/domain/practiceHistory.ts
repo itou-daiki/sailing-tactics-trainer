@@ -170,15 +170,37 @@ export function getPreviousRuns(history: PracticeHistory) {
   }));
 }
 
-// Check the same invariants for a reopened log and for an overlaid boat.
-function restoreAttempt(attempt: PracticeAttempt) {
+// A "runs ago" number belongs to one snapshot. Re-resolve after appending
+// the run and merging any intervening writes from another tab.
+export function findComparisonRun(history: PracticeHistory, source: PracticeAttempt) {
+  const matches = getPreviousRuns(history).filter(({ attempt, sameConditions }) =>
+    sameConditions && attempt.completedAt === source.completedAt &&
+    isSamePracticeConfig(attempt.config, source.config));
+  if (matches.length !== 1) return null;
+  const { attempt, runsAgo } = matches[0];
+  const saved = restoreAttempt(attempt);
+  const calls = getRecordedCalls(source);
+  if (!saved || !calls || saved.calls.length !== calls.length ||
+    !saved.calls.every((call, i) => call.time === calls[i].time && call.reason === calls[i].reason)) return null;
+  return runsAgo;
+}
+
+export function getRecordedCalls(attempt: PracticeAttempt) {
   const log = attempt.log;
   if (log?.model !== 1 || !Array.isArray(log.calls)
     || log.calls.length !== attempt.maneuverCount || log.calls.length !== attempt.recordedCallCount
     || !log.calls.every((call, i, calls) => call && canManeuverAt(call.time, calls[i - 1]?.time)
       && ["wind", "opponent", "mark"].includes(call.reason))) return null;
 
-  const replay = runFreeScenario(attempt.config, log.calls.map(call => call.time));
+  return log.calls;
+}
+
+// Check the same invariants for a reopened log and for an overlaid boat.
+function restoreAttempt(attempt: PracticeAttempt) {
+  const log = attempt.log;
+  const calls = getRecordedCalls(attempt);
+  if (!log || !calls) return null;
+  const replay = runFreeScenario(attempt.config, calls.map(call => call.time));
   if (replay.userManeuverTimes.length !== log.calls.length || replay.endTime !== log.endTime
     || replay.markResult !== attempt.markResult
     || Math.abs(replay.finalRelativeGain - attempt.relativeGain) > 1e-6) return null;

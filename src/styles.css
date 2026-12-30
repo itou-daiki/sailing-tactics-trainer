@@ -469,7 +469,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .run-filter input { width: 20px; height: 20px; accent-color: var(--sea-deep); }
 .free-practice-progress__history { margin: 0 0 16px; padding: 0; list-style: none; }
 .free-practice-progress__history li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; border-top: 1px solid var(--rule); padding: 12px 0; font-size: .92rem; font-variant-numeric: tabular-nums; }
-.free-practice-progress__history span:first-child { font-weight: 700; color: var(--sea-deep); margin-right: auto; }
+.free-practice-progress__history li > span:first-child { font-weight: 700; color: var(--sea-deep); margin-right: auto; }
 .free-practice-progress__history small { width: 100%; color: var(--graphite); font-size: .86rem; line-height: 1.6; }
 .free-practice-progress__next { padding: 13px 12px; border-left: 7px solid var(--wind); background: var(--suite-tint); }
 .free-practice-progress__next--transfer { border-left-color: var(--good); background: #edf7f2; }

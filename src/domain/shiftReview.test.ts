@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createPracticeAttempt, parsePracticeHistory, getComparableRuns, restoreLatestRun } from "./practiceHistory";
+import {
+  createPracticeAttempt, findComparisonRun, getComparableRuns, parsePracticeHistory,
+  recordPracticeAttempt, restoreLatestRun, type PracticeHistory,
+} from "./practiceHistory";
 import {
   DEFAULT_FREE_CONFIG as sea,
   analyzeManeuverPoints,
@@ -35,6 +38,28 @@ describe("実走と同じ制約で比較", () => {
 describe("同じ海面での走り直し", () => {
   const make = (times: number[]) => createPracticeAttempt(sea, analyzeManeuverPoints(sea, times,
     times.map(time => ({ time, reason: "wind" }))), runFreeScenario(sea, times));
+
+  it("選んだ記録は別タブの追記後も追跡し、8走から外れても代わりの走りを選ばない", () => {
+    const source = { ...make([18, 34]), completedAt: "A" };
+    const near = { ...make([14, 34]), completedAt: "B" };
+    const other = createPracticeAttempt({ ...sea, windTempo: "quick" }, [],
+      runFreeScenario({ ...sea, windTempo: "quick" }, []), "C");
+    let history: PracticeHistory = { version: 1, attempts: [source, near, other] };
+    expect(findComparisonRun(history, source)).toBeNull();
+    for (let i = 3; i <= 8; i++) {
+      history = recordPracticeAttempt(history, { ...near, completedAt: String(i) });
+      expect(findComparisonRun(parsePracticeHistory(JSON.stringify(history)), source)).toBe(i < 8 ? i : null);
+    }
+  });
+
+  it("完了時刻だけが同じ別の根拠や壊れたログには切り替えない", () => {
+    const source = { ...make([15]), completedAt: "A" };
+    const latest = { ...make([11]), completedAt: "B" };
+    const changed = { ...source, log: { ...source.log!, calls: [{ time: 15, reason: "mark" as const }] } };
+    for (const previous of [[changed], [source, changed], [{ ...source, log: undefined }]]) {
+      expect(findComparisonRun({ version: 1, attempts: [...previous, latest] }, source)).toBeNull();
+    }
+  });
 
   it("一覧から直近の記録を開き直しても予定・時刻・根拠を変えず、ログにない予定は推定しない", () => {
     const last = make([8, 18]);

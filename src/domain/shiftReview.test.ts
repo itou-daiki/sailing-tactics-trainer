@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPracticeAttempt, parsePracticeHistory, getComparableRuns } from "./practiceHistory";
+import { createPracticeAttempt, parsePracticeHistory, getComparableRuns, restoreLatestRun } from "./practiceHistory";
 import {
   DEFAULT_FREE_CONFIG as sea,
   analyzeManeuverPoints,
@@ -35,6 +35,27 @@ describe("実走と同じ制約で比較", () => {
 describe("同じ海面での走り直し", () => {
   const make = (times: number[]) => createPracticeAttempt(sea, analyzeManeuverPoints(sea, times,
     times.map(time => ({ time, reason: "wind" }))), runFreeScenario(sea, times));
+
+  it("一覧から直近の記録を開き直しても予定・時刻・根拠を変えず、ログにない予定は推定しない", () => {
+    const last = make([8, 18]);
+    const history = parsePracticeHistory(JSON.stringify({ version: 1, attempts: [make([4]), last] }));
+    const original = JSON.stringify(history);
+    expect(restoreLatestRun(history)?.calls).toEqual(last.log!.calls);
+    expect(restoreLatestRun(history)?.plannedTime).toBeUndefined();
+    expect(JSON.stringify(history)).toEqual(original);
+    for (const value of [1, 19, 40, 0, 41, 4.2]) {
+      history.attempts[1].log!.plannedTime = value;
+      expect(restoreLatestRun(history)?.plannedTime).toEqual([1, 19, 40].includes(value) ? value : undefined);
+    }
+  });
+
+  it("再現できない直近の要約を古い走行で置き換えない", () => {
+    const last = make([14]);
+    for (const log of [null, undefined, { ...last.log, endTime: 1 }, { ...last.log, calls: [{time:14, reason:"?"}] }]) {
+      const history = parsePracticeHistory(JSON.stringify({ version: 1, attempts: [make([8]), { ...last, log }] }));
+      expect(restoreLatestRun(history)).toBeNull();
+    }
+  });
 
   it("旧形式と別条件は要約のまま、同条件の時刻と根拠からだけ再現する", () => {
     const first = make([12, 16]);

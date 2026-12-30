@@ -16,7 +16,7 @@ test("SHIFT LAB and RACE LAB restart without carrying over live actions", async 
     await click(/この条件でシミュレーションを始める/);
     await page.clock.runFor(1000);
     await click(/今、タック/);
-    await click(/風の振れ.*ヘダー/);
+    await click(/^風の振れ.*振れの向き/);
     await click(/同じ条件で最初から/);
     assert.equal(await page.locator(".play-clock strong").innerText(), "0");
     assert.match(await page.locator(".free-live-data").innerText(), /操作回数\s*0回/);

@@ -46,11 +46,13 @@ export function RaceCourseBoard({
   frame,
   replay,
   previous,
+  startOnly = false,
 }: {
   config: RaceScenarioConfig;
   frame: RaceFrame;
   replay: RaceReplay;
   previous?: RaceReplay;
+  startOnly?: boolean;
 }) {
   const frameIndex = Math.max(0, replay.frames.findIndex((item) => item.time === frame.time));
   const visibleFrames = replay.frames.slice(0, frameIndex + 1);
@@ -74,11 +76,11 @@ export function RaceCourseBoard({
       </div>
       <svg
         className="race-board__chart"
-        viewBox={`0 0 100 ${VIEW_HEIGHT}`}
+        viewBox={startOnly ? "0 102 100 36" : `0 0 100 ${VIEW_HEIGHT}`}
         role="img"
         aria-labelledby="race-board-title race-board-desc"
       >
-        <title id="race-board-title">420のスタートから第1上マークまでの艇団</title>
+        <title id="race-board-title">{startOnly ? "スタート1分前の艇団とライン" : "420のスタートから第1上マークまでの艇団"}</title>
         <desc id="race-board-desc">
           オレンジが自艇、白が相手艇です。スタートライン、本部艇、ピン、ブロー、潮、3艇身ゾーンを表示します。近接時は引き出し線の点が実位置です。
         </desc>
@@ -148,10 +150,12 @@ export function RaceCourseBoard({
       <div className="race-board__legend" aria-label="海面図の凡例">
         <span><i className="is-user" />あなた</span>
         <span><i className="is-fleet" />艇団</span>
-        <span><i className="is-pressure" />ブロー</span>
-        <span><i className="is-zone" />3艇身ゾーン</span>
+        {!startOnly && <>
+          <span><i className="is-pressure" />ブロー</span>
+          <span><i className="is-zone" />3艇身ゾーン</span>
+        </>}
         {previous && <span><i className="legend-line--reference" />前走</span>}
-        <span>線の先の点が実位置</span>
+        {icons.some(icon => icon.x !== icon.anchor.x || icon.y !== icon.anchor.y) && <span>線の先の点が実位置</span>}
         {fleet.length < frame.fleet.length && <span>通過済み {frame.fleet.length - fleet.length}艇</span>}
       </div>
     </section>

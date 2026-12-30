@@ -14,7 +14,7 @@ export const PRACTICE_HISTORY_LIMIT = 8;
 export interface PracticeAttempt {
   completedAt: string;
   // Older v1 summaries have no operation log. Never infer their missing calls.
-  log?: { model: 1; endTime: number; calls: ManeuverReasonCall[] };
+  log?: { plannedTime?: number; model: 1; endTime: number; calls: ManeuverReasonCall[] };
   config: FreeScenarioConfig;
   maneuverCount: number;
   recordedCallCount: number;
@@ -170,19 +170,34 @@ export function getPreviousRuns(history: PracticeHistory) {
   }));
 }
 
+// Check the same invariants for a reopened log and for an overlaid boat.
+function restoreAttempt(attempt: PracticeAttempt) {
+  const log = attempt.log;
+  if (log?.model !== 1 || !Array.isArray(log.calls)
+    || log.calls.length !== attempt.maneuverCount || log.calls.length !== attempt.recordedCallCount
+    || !log.calls.every((call, i, calls) => call && canManeuverAt(call.time, calls[i - 1]?.time)
+      && ["wind", "opponent", "mark"].includes(call.reason))) return null;
+
+  const replay = runFreeScenario(attempt.config, log.calls.map(call => call.time));
+  if (replay.userManeuverTimes.length !== log.calls.length || replay.endTime !== log.endTime
+    || replay.markResult !== attempt.markResult
+    || Math.abs(replay.finalRelativeGain - attempt.relativeGain) > 1e-6) return null;
+  const plan = log.plannedTime;
+  const plannedTime = typeof plan === "number" && Number.isInteger(plan) && plan >= 1 && plan <= 40 ? plan : undefined;
+  return { replay, calls: log.calls, plannedTime };
+}
+
+export function restoreLatestRun(history: PracticeHistory) {
+  const attempt = history.attempts.at(-1);
+  if (!attempt) return null;
+  const result = restoreAttempt(attempt);
+  return result && { ...result, history, config: attempt.config };
+}
+
 export function getComparableRuns(history: PracticeHistory) {
   return getPreviousRuns(history).flatMap(({ attempt, runsAgo, sameConditions }) => {
-    const log = attempt.log;
-    if (!sameConditions || log?.model !== 1 || !Array.isArray(log.calls)
-      || log.calls.length !== attempt.maneuverCount || log.calls.length !== attempt.recordedCallCount
-      || !log.calls.every((call, i, calls) => call && canManeuverAt(call.time, calls[i - 1]?.time)
-        && ["wind", "opponent", "mark"].includes(call.reason))) return [];
-
-    const replay = runFreeScenario(attempt.config, log.calls.map(call => call.time));
-    if (replay.userManeuverTimes.length !== log.calls.length || replay.endTime !== log.endTime
-      || replay.markResult !== attempt.markResult
-      || Math.abs(replay.finalRelativeGain - attempt.relativeGain) > 1e-6) return [];
-    return [{ runsAgo, replay, calls: log.calls }];
+    const result = sameConditions && restoreAttempt(attempt);
+    return result ? [{ runsAgo, replay: result.replay, calls: result.calls }] : [];
   });
 }
 

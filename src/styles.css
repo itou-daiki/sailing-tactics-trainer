@@ -1,13 +1,13 @@
 :root {
   color-scheme: light dark;
-  --suite-ink: light-dark(#17202c, #e7eef9);
-  --suite-muted: light-dark(#556070, #b0c2d7);
-  --suite-title: light-dark(#0f5fa8, #8dcaff);
-  --suite-action: #106cc6;
-  --suite-line: light-dark(#dbe4ef, #364b62);
-  --suite-surface: light-dark(#fff, #101b2b);
-  --suite-tint: light-dark(#f6f9fd, #192b40);
-  --suite-type: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
+  --suite-ink: light-dark(var(--dit-ink), #e7eef9);
+  --suite-muted: light-dark(var(--dit-muted), #b0c2d7);
+  --suite-title: light-dark(var(--dit-blue), #8dcaff);
+  --suite-action: var(--dit-blue);
+  --suite-line: light-dark(var(--dit-line), #364b62);
+  --suite-surface: light-dark(var(--dit-paper), #101b2b);
+  --suite-tint: light-dark(var(--dit-ground), #192b40);
+  --suite-type: var(--dit-ui);
 }
 
 .dit-lab {
@@ -28,8 +28,8 @@
 }
 
 :is(a, button, input, select, summary, textarea):focus-visible {
-  outline: 3px solid var(--suite-title);
-  outline-offset: 2px;
+  outline: 3px solid light-dark(var(--dit-focus), var(--suite-title));
+  outline-offset: 3px;
 }
 
 :root {
@@ -62,7 +62,7 @@ body {
 
 button, input { font: inherit; touch-action: manipulation; }
 button { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--wind); outline-offset: 3px; }
+
 
 .skip-link { position: fixed; z-index: 100; top: 8px; left: 8px; padding: 10px 14px; color: var(--sail); background: var(--ink); transform: translateY(-160%); }
 .skip-link:focus { transform: translateY(0); }
@@ -221,9 +221,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 
 /* Training log — a waterproof coach sheet, not a generic dashboard. */
 .course-home { padding-top: 4px; }
-.course-intro { display: grid; gap: 6px; padding-block: 26px; border-bottom: 2px solid var(--suite-action); }
-.course-intro h1 { margin: 0; font-size: clamp(22px, 3vw, 28px); line-height: 1.5; }
-.course-intro p { max-width: 43rem; margin: 0; color: var(--graphite); font-size: .92rem; line-height: 1.85; }
 .training-log { padding: 24px 0; border-bottom: 1px solid var(--ink); }
 .training-log__heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; }
 .training-log__heading h2 { margin: 7px 0 0; font-size: 1.25rem; }
@@ -233,11 +230,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .progress-rail .is-complete { border-color: var(--good); background: var(--good); }
 .progress-rail .needs-review { border-color: var(--signal); background: repeating-linear-gradient(135deg, var(--signal) 0 3px, transparent 3px 6px); }
 
-.recommended-drill { position: relative; display: grid; gap: 16px; margin: 28px 0 40px; padding: 30px 18px 20px; border: 2px solid var(--ink); background: var(--sea); }
-.recommended-drill > div > span { color: var(--ink); font-size: .67rem; font-weight: 800; }
-.recommended-drill h2 { margin: 5px 0 7px; font-size: 1.3rem; }
-.recommended-drill p { margin: 0; color: var(--ink); font-size: .78rem; line-height: 1.6; }
-.recommended-drill button { min-height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 0 16px; border: 2px solid var(--ink); color: var(--sail); background: var(--signal); font-weight: 800; cursor: pointer; }
 
 .lesson-index { margin-bottom: 34px; }
 .lesson-index__heading { display: flex; justify-content: space-between; align-items: end; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
@@ -261,14 +253,7 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .course-principle p { margin: 5px 0 0; color: var(--graphite); font-size: .76rem; line-height: 1.7; }
 
 /* Free sail — the adjustable course board in a coach's launch bag. */
-.free-launch { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 16px 13px; align-items: center; margin: 8px 0 34px; padding: 18px 0; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
-.free-launch--primary { border-top-width: 5px; }
-.free-launch__copy h2 { margin: 7px 0 8px; font-size: 1.4rem; line-height: 1.25; }
-.free-launch__copy p { margin: 0; color: var(--graphite); font-size: .76rem; line-height: 1.65; }
-.free-launch button { grid-column: 1 / -1; min-height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border: 2px solid var(--ink); color: var(--sail); background: var(--signal); font-weight: 800; cursor: pointer; }
 
-.free-heading { padding-bottom: 24px; }
-.free-heading h1 { font-size: clamp(2.8rem, 11vw, 6rem); }
 .free-wind-strip { display: grid; grid-template-columns: 128px minmax(0, 1fr); border: 2px solid var(--ink); background: var(--sail); }
 .free-wind-strip__live { display: flex; align-items: center; gap: 9px; padding: 10px; border-right: 1px solid var(--ink); }
 .free-wind-arrow { color: var(--signal); font: 800 2.5rem/1 "Arial Narrow", sans-serif; transform-origin: center; transition: transform 180ms linear; }
@@ -320,9 +305,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-drill__copy small { margin-top: 4px; color: var(--graphite); font-size: .6rem; line-height: 1.45; }
 .free-drill__tag { grid-column: 2; color: var(--sea-deep); font-size: .55rem; font-weight: 800; }
 .free-drill__arrow { grid-column: 3; grid-row: 1 / span 2; font-size: 1rem; text-align: center; }
-.free-custom-divider { display: grid; grid-template-columns: auto 1fr; gap: 9px; align-items: center; margin-top: 6px; padding: 11px 0; border-bottom: 1px solid var(--ink); }
-.free-custom-divider span { color: var(--signal); font: 800 .59rem/1 "Arial Narrow", sans-serif; letter-spacing: .1em; }
-.free-custom-divider strong { font-size: .68rem; }
 .free-control-group { margin: 0; padding: 15px 0; border: 0; border-top: 1px solid var(--rule); }
 .free-control-group legend { padding: 0 8px 0 0; color: var(--ink); font-size: .72rem; font-weight: 800; }
 .free-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 5px; }
@@ -340,7 +322,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-opponent-rule-note { margin: 10px 0 0; padding: 9px 10px; border-left: 4px solid var(--sea-deep); color: var(--graphite); background: var(--suite-tint); font-size: .64rem; line-height: 1.6; }
 .free-plan { position: relative; margin: 10px 0 0; padding: 18px 0; border: 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink); }
 .free-plan legend { padding: 0 8px 0 0; font-size: .72rem; font-weight: 800; }
-.free-plan__tape { display: inline-block; margin: 2px 0 8px; padding: 5px 8px; color: var(--ink); background: var(--wind); font: 800 .59rem/1 "Arial Narrow", sans-serif; letter-spacing: .11em; transform: rotate(-1deg); }
 .free-plan h3 { margin: 0 0 6px; font-size: .95rem; line-height: 1.4; }
 .free-plan > p { margin: 0 0 12px; color: var(--graphite); font-size: .67rem; line-height: 1.6; }
 .free-plan > .free-plan__timing-note { margin: 12px 0 0; padding: 10px 11px; border-left: 5px solid var(--wind); color: var(--ink); background: var(--suite-tint); font-size: .65rem; }
@@ -363,9 +344,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-share .free-share__status { color: var(--good); font-weight: 800; }
 .free-share__status:empty { display: none; }
 .free-share__url { width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--rule); color: var(--ink); background: var(--sail); font-size: .62rem; }
-.free-start-note { margin: 8px 0 18px; padding: 12px 13px; border-left: 5px solid var(--wind); background: var(--suite-tint); }
-.free-start-note strong { font-size: .73rem; }
-.free-start-note p { margin: 4px 0 0; color: var(--graphite); font-size: .7rem; line-height: 1.6; }
 
 .free-action-dock .tack-action:disabled { border-color: #849397; }
 .free-action-dock .pause-action:disabled { color: #68777a; border-color: var(--rule); background: #e7ebe9; cursor: default; }
@@ -643,15 +621,10 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .result-actions .secondary-action { width: 100%; }
 
 /* Race Lab — race-committee signal board meets a wet chart table. */
-.race-launch { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 14px 16px; align-items: center; margin: 8px 0 20px; padding: 20px 0; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); }
-.race-launch__copy h2 { margin: 6px 0 7px; font-size: 1.45rem; }
-.race-launch__copy p { margin: 0; color: var(--graphite); font-size: .76rem; line-height: 1.65; }
-.race-launch button { grid-column: 1 / -1; min-height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border: 2px solid var(--ink); color: var(--sail); background: var(--sea-deep); font-weight: 800; cursor: pointer; }
 
 .race-mode { padding: 28px 0 10px; }
 .race-setup { max-width: 980px; margin: 0 auto; }
 .race-setup h1, .race-live-heading h1 { margin: 8px 0 0; font-size: clamp(2.8rem, 11vw, 6rem); }
-.race-setup__lead { max-width: 47rem; margin: 18px 0 25px; color: var(--graphite); font-size: .88rem; line-height: 1.85; }
 .race-level-choice { margin: 0 0 24px; padding: 0; border: 0; }
 .race-level-choice legend { margin-bottom: 9px; padding: 0 8px 0 0; font-size: .75rem; font-weight: 800; }
 .race-level-choice > div { display: grid; gap: 6px; }
@@ -661,17 +634,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .race-level-choice button small { color: var(--graphite); font-size: .62rem; line-height: 1.5; }
 .race-level-choice button.is-selected { border: 2px solid var(--ink); background: var(--sea); box-shadow: inset 6px 0 0 var(--sea-deep); }
 .race-level-choice button.is-selected small { color: var(--ink); }
-.race-briefing { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; margin-bottom: 28px; border: 2px solid var(--ink); border-top-width: 5px; }
-.race-briefing__flag { display: grid; place-items: center; min-height: 94px; color: var(--sail); background: var(--ink); font: 800 1rem/1 "Arial Narrow", sans-serif; letter-spacing: .08em; }
-.race-briefing > div:nth-child(2) { align-self: center; padding: 10px 10px 10px 0; }
-.race-briefing > div:nth-child(2) span { color: var(--sea-deep); font: 800 .57rem/1 "Arial Narrow", sans-serif; letter-spacing: .08em; }
-.race-briefing > div:nth-child(2) strong { display: block; margin-top: 5px; font-size: 1.05rem; }
-.race-briefing > div:nth-child(2) p { margin: 5px 0 0; color: var(--graphite); font-size: .68rem; line-height: 1.5; }
-.race-briefing dl { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; border-top: 1px solid var(--ink); }
-.race-briefing dl div { min-width: 0; padding: 9px 8px; border-right: 1px solid var(--rule); }
-.race-briefing dl div:last-child { border-right: 0; }
-.race-briefing dt { color: var(--graphite); font-size: .54rem; font-weight: 800; }
-.race-briefing dd { overflow: hidden; margin: 4px 0 0; font: 800 .64rem/1.2 "Arial Narrow", "BIZ UDPGothic", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .race-choice { margin: 0; padding: 17px 0; border: 0; border-top: 1px solid var(--ink); }
 .race-choice legend { padding-right: 9px; font-size: .76rem; font-weight: 800; }
 .race-condition-list, .race-plan-grid { display: grid; gap: 6px; margin-top: 8px; }
@@ -860,7 +822,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
   .next-try { grid-column: 2; }
   .secondary-action { grid-column: 1; }
   .site-footer { grid-template-columns: 1fr auto; }
-  .recommended-drill { grid-template-columns: 1fr 240px; align-items: center; padding: 30px 24px 24px; }
   .lesson-index li button { grid-template-columns: 55px minmax(0, 1fr) 110px 25px; padding: 18px 4px; }
   .lesson-index__arrow { display: block; font-size: 1.3rem; }
   .concept-workspace { grid-template-columns: minmax(0, 1.65fr) minmax(300px, .75fr); }
@@ -914,22 +875,8 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
   color: var(--ink);
 }
 .course-home, .free-workspace__course, .free-workspace__controls { min-width: 0; }
-.course-home :is(.free-launch,.race-launch) {
-  grid-template-columns: 1fr 240px;
-  gap: 16px 40px;
-  align-items: center;
-  margin: 0;
-  padding: 20px 0;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-}
-.course-home :is(.free-launch,.race-launch) > div { grid-column: 1; }
-.course-home :is(.free-launch,.race-launch) button { grid-column: auto; }
-.course-home :is(.free-launch,.race-launch) p, .recommended-drill p, .lesson-index__copy small {
-  color: var(--graphite); font-size: 14px; line-height: 1.7;
-}
-.course-home :is(.free-launch,.race-launch,.recommended-drill,.lesson-index) h2 { font-size: 20px; line-height: 1.45; }
-.course-home :is(.free-launch,.race-launch,.recommended-drill) button,
+.lesson-index__copy small { color: var(--graphite); line-height: 1.7; }
+.course-home .lesson-index h2 { font-size: 20px; line-height: 1.45; }
 .primary-action:not(:disabled), .tack-action:not(:disabled), .race-start-action {
   background: var(--suite-action);
   color: #fff;
@@ -937,18 +884,17 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
   border-radius: 6px;
   min-height: 48px;
 }
-.course-home .race-launch button, .course-home .recommended-drill button, .back-to-course, .secondary-action, .pause-action {
+.back-to-course, .secondary-action, .pause-action {
   color: var(--suite-title);
   border: 1px solid var(--suite-title);
   background: var(--suite-surface);
   border-radius: 6px;
 }
-.course-home :is(.free-launch,.race-launch,.recommended-drill) button:hover, .primary-action:not(:disabled):hover {
+.primary-action:not(:disabled):hover {
   background: #0f5fa8;
   color: #fff;
 }
 .section-kicker { font: 700 12px/1.5 var(--suite-type); color: var(--suite-title); letter-spacing: .025em; }
-.recommended-drill { padding: 18px; margin: 0 0 28px; border: 0; border-bottom: 1px solid var(--rule); }
 .training-log { border: 0; }
 .header-lesson-tools { align-items: center; }
 .back-to-course { padding: 10px; min-height: 42px; font-size: 14px; }
@@ -959,7 +905,6 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-simulation--playing .course-map { height: clamp(300px, 54dvh, 550px); min-height: 0; }
 .free-watch h2, .free-setup h2, .free-replay h2 { font-size: 20px; }
 .free-watch .free-reset-action, .free-replay .free-reset-action, .race-console .secondary-action { width: 100%; margin-block: 12px; }
-.free-simulation--playing .free-heading, .free-simulation--replay .free-heading { display: none; }
 .free-simulation:not(.free-simulation--setup) .free-workspace__controls { order: initial; }
 .free-simulation--playing .free-decision-bar strong, .play-clock p, .free-reason-prompt > div > small { font-size: 12px; }
 .free-reason-prompt .text-action { grid-column: 1 / -1; min-height: 34px; }
@@ -968,12 +913,11 @@ h1 { margin: 7px 0 0; font-size: clamp(2rem, 9vw, 4.9rem); line-height: .99; let
 .free-action-dock:has(.free-reason-prompt) > :is(.pause-action,.tack-action) { display: none; }
 .free-action-dock:has(.free-reason-prompt) .play-clock { grid-column: 1 / -1; }
 .free-live-speed button.is-active, .race-transport button.is-active { background: var(--suite-action); border-color: var(--suite-action); color: #fff; }
-.free-start-note, .free-plan__tape, .coach-note__tape { transform: none; }
+.coach-note__tape { transform: none; }
 @media (max-width: 759px) {
   .site-header { min-height: 76px; }
   .brand small { font-size: 12px; }
   .lesson-number { display: none; }
-  .course-home :is(.free-launch,.race-launch) { grid-template-columns: 1fr; }
   .free-workspace__course { position: static; }
   .free-simulation--playing .course-map { height: min(44dvh, 390px); }
   .free-reason-prompt { grid-template-columns: 1fr; }

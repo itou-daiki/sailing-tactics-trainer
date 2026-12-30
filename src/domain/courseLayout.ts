@@ -49,10 +49,15 @@ export function layoutCourse(visible: Point[], mark: Point, boat: Point, rival: 
   const b = locate(rival, -side);
   const label = place(a.icon, side, 29, 15, true);
   occupied.push({ ...label, w: 29, h: 15 });
+  const otherLabel = place(b.icon, -side, 29, 15, true);
+  // The compass is secondary. Keep course positions and tracks unobscured even
+  // if both upper corners are occupied by a wide tack or a comparison track.
+  const dial = [56, 494].find(x =>
+    ![a.icon, b.icon, label, otherLabel, target, ...trail].some(p => p.y < 155 && Math.abs(x - p.x) < 74));
   return {
-    project, target, radius: MARK_REACH_RADIUS_PX * scale,
+    dial, project, target, radius: MARK_REACH_RADIUS_PX * scale,
     user: { ...a, label },
-    opponent: { ...b, label: place(b.icon, -side, 29, 15, true) },
+    opponent: { ...b, label: otherLabel },
   };
 }
 
@@ -69,6 +74,7 @@ export function placeFleet(points: Point[], mark: Point) {
         const y = anchor.y + radius * dy;
         if (x < 3.5 || x > 96.5 || y < 3.5 || y > 134.5) continue;
         if (occupied.some(point => Math.hypot(x - point.x, y - point.y) < 7)) continue;
+        if (points.some(point => point !== anchor && Math.hypot(x - point.x, y - point.y) < 3.5)) continue;
         occupied.push({ x, y });
         return { x, y, anchor };
       }

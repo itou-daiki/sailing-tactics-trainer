@@ -7,6 +7,7 @@ import {
 } from "../domain/simulation";
 
 interface TrackReplay {
+  userManeuverTimes?: number[];
   frames: Frame[];
 }
 
@@ -63,8 +64,8 @@ function Boat({ position, heading, label, variant }: {
       </>}
       <line className="boat-leader" x1={icon.x} y1={icon.y} x2={tag.x} y2={tag.y} />
       <g transform={`translate(${icon.x} ${icon.y}) rotate(${heading})`}>
-        <path className={`boat boat--${variant}`} d="M 0 -18 L 9 14 L 0 9 L -9 14 Z" />
-        <line className="boat__mast" x1="0" y1="-10" x2="0" y2="10" />
+        <path className={`boat boat--${variant}`} d="M0 -18 Q12 -6 7 14 L-7 14 Q-12 -6 0 -18Z" />
+        <path className="boat__mast" d="M0 -12V9 M-5 7H5 M-6 -3H6" fill="none" />
       </g>
       <g transform={`translate(${tag.x} ${tag.y})`}>
         <rect className={`boat-label boat-label--${variant}`} x="-29" y="-15" width="58" height="30" rx="3" />
@@ -85,7 +86,7 @@ export function CourseBoard({
   const tracks = comparisons.map(c => c.replay.frames.slice(0, frame.time + 1).map(f => f.user));
   const visible: Point[] = [...sailed.flatMap(f => [f.user, f.opponent]), ...tracks.flat()];
   if (meetingForecast) visible.push(meetingForecast.point);
-  const { project, user, opponent, target, radius } = layoutCourse(
+  const { dial, project, user, opponent, target, radius } = layoutCourse(
     visible, leg === "upwind" ? UPWIND_MARK : DOWNWIND_MARK, frame.user, frame.opponent,
   );
   const userPosition = user.anchor;
@@ -119,7 +120,7 @@ export function CourseBoard({
         </defs>
 
         <rect width="550" height="490" className="course-map__water" />
-        <rect width="550" height="490" fill="url(#chart-grid)" />
+        <rect x="-1500" y="-500" width="3550" height="1490" fill="url(#chart-grid)" />
 
         {frame.blanket && (
           <g className="blanket-wake">
@@ -160,6 +161,21 @@ export function CourseBoard({
           </g>
         ) : null}
 
+        {replay.userManeuverTimes?.filter(t => t < frame.time).map(t => {
+          const point = project(sailed[t].user);
+          return <circle key={t} className="turn-dot" cx={point.x} cy={point.y} r="5" />;
+        })}
+        {dial !== undefined && <g className="wind-dial" transform={`translate(${dial} 65)`} aria-label={`風上方向 ${frame.windAngle.toFixed(1)}度`}>
+          <circle r="39" />
+          {Array.from({ length: 24 }, (_, index) =>
+            <path key={index} d={index % 6 ? "M0 -36V-32" : "M0 -37V-29"} transform={`rotate(${index*15})`} />
+          )}
+          <g transform={`rotate(${frame.windAngle})`}>
+            <path fill="var(--signal)" d="M0 -27L10 1 0 -3 -10 1Z" />
+            <path fill="var(--ink)" d="M0 27L10 4 0 0 -10 4Z" />
+          </g>
+          <text y="64" textAnchor="middle">風上</text>
+        </g>}
         <Boat position={opponent} heading={frame.opponent.heading} label="相手" variant="opponent" />
         <Boat position={user} heading={frame.user.heading} label="自艇" variant="user" />
       </svg>

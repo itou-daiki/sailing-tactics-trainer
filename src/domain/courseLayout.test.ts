@@ -50,3 +50,18 @@ it("マークの近くで8艇が重なってもマークと各艇を隠さず、
     }
   }
 });
+
+it("艇や比較航跡が上隅まで伸びたら風向計で隠さない", () => {
+  const left = { x: 77, y: 428 };
+  const right = { x: 473, y: 428 };
+  const mid = { x: 260, y: 178 };
+  expect(layoutCourse([left, mid], UPWIND_MARK, left, mid).dial).toBe(494);
+  expect(layoutCourse([left, mid, right], UPWIND_MARK, left, mid).dial).toBeUndefined();
+});
+
+it("スタート待機中に同じ位置にいる艇の実位置を記号で覆わない", () => {
+  const anchors = [{ x: 50, y: 133.5 }, { x: 50, y: 133.3 }];
+  for (const icon of placeFleet(anchors, { x: 50, y: 13 })) {
+    for (const point of anchors) expect(Math.hypot(icon.x - point.x, icon.y - point.y)).toBeGreaterThanOrEqual(3.5);
+  }
+});

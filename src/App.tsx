@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ConceptLesson } from "./components/ConceptLesson";
+import type { Launch } from "./components/practiceStorage";
 import { CourseHome } from "./components/CourseHome";
 import { FreeSimulation } from "./components/FreeSimulation";
 import { RaceSimulation } from "./components/RaceSimulation";
@@ -28,6 +29,7 @@ const getRouteFromHash = (): AppRoute => {
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() => getRouteFromHash());
+  const [launch, setLaunch] = useState<Launch>();
   const [initial] = useState(() => {
     try {
       return { data: parseProgress(window.localStorage.getItem(PROGRESS_STORAGE_KEY)), saved: true };
@@ -44,7 +46,11 @@ export default function App() {
   const isRaceSimulation = route === "race-lab";
 
   useEffect(() => {
-    const updateFromHash = () => setRoute(getRouteFromHash());
+    const updateFromHash = () => {
+      const next = getRouteFromHash();
+      if (next !== "free-sail") setLaunch(undefined);
+      setRoute(next);
+    };
     window.addEventListener("hashchange", updateFromHash);
     return () => window.removeEventListener("hashchange", updateFromHash);
   }, []);
@@ -55,7 +61,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const openFreeSimulation = useCallback(() => {
+  const openFreeSimulation = useCallback((options: Launch) => {
+    setLaunch(options);
     window.location.hash = "free-sail";
     setRoute("free-sail");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -69,6 +76,7 @@ export default function App() {
 
   const openCourse = useCallback(() => {
     window.history.pushState(null, "", window.location.pathname);
+    setLaunch(undefined);
     setRoute(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
@@ -141,7 +149,12 @@ export default function App() {
                 <strong>{isRaceSimulation ? "RACE" : isFreeSimulation ? "SHIFT" : lesson?.number.toString().padStart(2, "0")}</strong>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <nav aria-label="コース内を移動">
+              <button onClick={() => document.querySelector<HTMLElement>(".lesson-index li button")?.focus()}>基礎レッスン</button>
+              <button onClick={openRaceSimulation}>艇団練習</button>
+            </nav>
+          )}
         </header>
 
         {!lesson && !isFreeSimulation && !isRaceSimulation ? (
@@ -174,7 +187,7 @@ export default function App() {
           />
         ) : null}
 
-        {isFreeSimulation ? <FreeSimulation onBack={openCourse} /> : null}
+        {isFreeSimulation ? <FreeSimulation launch={launch} onBack={openCourse} /> : null}
         {isRaceSimulation ? <RaceSimulation onBack={openCourse} /> : null}
 
         <footer className="site-footer">

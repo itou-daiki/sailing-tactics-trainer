@@ -35,13 +35,13 @@ const TRAINING_LEVELS: Array<{
     value: "guided",
     label: "初級｜コーチ付き",
     sublabel: "4艇・基本海面",
-    description: "見る順番を3つに絞り、判断する時刻で自動停止します。",
+    description: "判断する場面で自動停止",
   },
   {
     value: "challenge",
     label: "中級｜自分で組む",
     sublabel: "8艇・3つの海面",
-    description: "潮、ブロー、スタート位置、最初に使う海面を自分で決めます。",
+    description: "潮・ブロー・初手を選択",
   },
 ];
 
@@ -151,12 +151,14 @@ function RaceGlossary() {
 
 function RaceSetup({
   config,
+  replay,
   level,
   onChange,
   onLevelChange,
   onStart,
 }: {
   config: RaceScenarioConfig;
+  replay: ReturnType<typeof runRaceScenario>;
   level: TrainingLevel;
   onChange: (config: RaceScenarioConfig) => void;
   onLevelChange: (level: TrainingLevel) => void;
@@ -165,51 +167,105 @@ function RaceSetup({
   const condition = CONDITIONS.find((item) => item.value === config.condition)!;
   return (
     <section className="race-setup" aria-labelledby="race-setup-title">
-      <div className="section-kicker">RACE LAB / START → MARK 1</div>
-      <h1 id="race-setup-title">スタートから<br />第1上マークまで練習する。</h1>
-      <p className="race-setup__lead">
-        {level === "guided"
-          ? "初めは、ライン、走れる風、マークでの相手関係の3つだけを順に見ます。残り60秒から第1上マークまで、確認する時刻に自動停止しながら走ります。"
-          : "実戦で見る主要な情報を一つの海面に置き、残り60秒から第1上マークまでを走ります。ライン、潮、ブロー、権利、クリーンエアを同時に見ます。"}
-      </p>
+      <div className="race-options">
+        <div className="section-kicker">RACE LAB　／　艇団練習</div>
+        <h1 id="race-setup-title">スタートから第1上マークへ</h1>
 
-      <fieldset className="race-level-choice">
-        <legend>自分に合う練習を選ぶ</legend>
-        <div>
-          {TRAINING_LEVELS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={level === item.value}
-              className={level === item.value ? "is-selected" : ""}
-              onClick={() => onLevelChange(item.value)}
-            >
-              <span>{item.sublabel}</span>
-              <strong>{item.label}</strong>
-              <small>{item.description}</small>
-            </button>
-          ))}
-        </div>
-      </fieldset>
+        <fieldset className="race-level-choice">
+          <legend className="visually-hidden">自分に合う練習を選ぶ</legend>
+          <div>
+            {TRAINING_LEVELS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={level === item.value}
+                className={level === item.value ? "is-selected" : ""}
+                onClick={() => onLevelChange(item.value)}
+              >
+                <span>{item.sublabel}</span>
+                <strong>{item.label}</strong>
+                <small>{item.description}</small>
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
-      <div className="race-briefing" aria-label="レース委員会からの情報">
-        <div className="race-briefing__flag" aria-hidden="true">RC</div>
-        <div>
-          <span>COURSE BOARD / 本日の海面</span>
-          <strong>{condition.title}</strong>
-          <p>{condition.weather}</p>
-        </div>
-        <dl>
-          <div><dt>コース</dt><dd>START → MARK 1</dd></div>
-          <div><dt>艇団</dt><dd>{config.fleetSize}艇</dd></div>
-          <div><dt>ルール表示</dt><dd>RRS 10 / 18</dd></div>
-        </dl>
+        {level === "challenge" && (
+          <>
+            <fieldset className="race-choice">
+              <legend>1　海面を選ぶ</legend>
+              <div className="race-condition-list">
+                {CONDITIONS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={item.value === config.condition ? "is-selected" : ""}
+                    aria-pressed={item.value === config.condition}
+                    onClick={() => onChange({ ...config, condition: item.value })}
+                  >
+                    <strong>{item.title}</strong>
+                    <span>{item.weather}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="race-choice">
+              <legend>2　スタート位置を決める</legend>
+              <div className="race-plan-grid">
+                {START_ENDS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={item.value === config.startEnd ? "is-selected" : ""}
+                    aria-pressed={item.value === config.startEnd}
+                    onClick={() => onChange({ ...config, startEnd: item.value })}
+                  >
+                    <strong>{item.label}</strong><span>{item.call}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="race-choice">
+              <legend>3　最初に使う海面を決める</legend>
+              <div className="race-plan-grid">
+                {BEAT_PLANS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={item.value === config.firstBeatPlan ? "is-selected" : ""}
+                    aria-pressed={item.value === config.firstBeatPlan}
+                    onClick={() => onChange({ ...config, firstBeatPlan: item.value })}
+                  >
+                    <strong>{item.label}</strong><span>{item.call}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </>
+        )}
       </div>
+      <div className="race-start-preview">
+        <div className="start-preview-title">
+          <strong>スタート1分前</strong>
+          <span>{config.fleetSize}艇　／　{condition.title}</span>
+        </div>
+        <RaceCourseBoard config={config} frame={replay.frames[0]} replay={replay} startOnly />
+        <p className="start-weather">{condition.weather}</p>
+        <aside className="race-transfer-note">
+          <p>{condition.briefing}</p>
+          <span>「{START_ENDS.find((item) => item.value === config.startEnd)?.label}から出て、{BEAT_PLANS.find((item) => item.value === config.firstBeatPlan)?.label}」</span>
+        </aside>
 
-      {level === "guided" ? (
+        <button type="button" className="race-start-action" onClick={onStart}>
+          {level === "guided" ? "コーチ付き練習を始める" : "レース練習を始める"} <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      {level === "guided" && (
         <section className="race-guided-plan" aria-labelledby="guided-plan-title">
           <div className="section-kicker">COACH PLAN / 見る順番</div>
-          <h2 id="guided-plan-title">1回に、1つずつ判断する。</h2>
+          <h2 id="guided-plan-title">海面を見る順番</h2>
           <ol>
             <li><span>−0:30</span><strong>ラインまで何艇身？</strong></li>
             <li><span>START後</span><strong>前の艇の風？ クリーン？</strong></li>
@@ -218,73 +274,9 @@ function RaceSetup({
           <p>残り30秒とマーク手前で自動停止。OCSや乱れた風に入った時も止まります。</p>
           <RaceGlossary />
         </section>
-      ) : (
-        <>
-          <fieldset className="race-choice">
-            <legend>1　海面を選ぶ</legend>
-            <div className="race-condition-list">
-              {CONDITIONS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={item.value === config.condition ? "is-selected" : ""}
-                  aria-pressed={item.value === config.condition}
-                  onClick={() => onChange({ ...config, condition: item.value })}
-                >
-                  <strong>{item.title}</strong>
-                  <span>{item.weather}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset className="race-choice">
-            <legend>2　スタート位置を決める</legend>
-            <div className="race-plan-grid">
-              {START_ENDS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={item.value === config.startEnd ? "is-selected" : ""}
-                  aria-pressed={item.value === config.startEnd}
-                  onClick={() => onChange({ ...config, startEnd: item.value })}
-                >
-                  <strong>{item.label}</strong><span>{item.call}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset className="race-choice">
-            <legend>3　最初に使う海面を決める</legend>
-            <div className="race-plan-grid">
-              {BEAT_PLANS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={item.value === config.firstBeatPlan ? "is-selected" : ""}
-                  aria-pressed={item.value === config.firstBeatPlan}
-                  onClick={() => onChange({ ...config, firstBeatPlan: item.value })}
-                >
-                  <strong>{item.label}</strong><span>{item.call}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        </>
       )}
-
-      <aside className="race-transfer-note">
-        <strong>走る前のコール</strong>
-        <p>{condition.briefing}</p>
-        <span>「{START_ENDS.find((item) => item.value === config.startEnd)?.label}から出て、{BEAT_PLANS.find((item) => item.value === config.firstBeatPlan)?.label}」</span>
-      </aside>
-
-      <button type="button" className="race-start-action" onClick={onStart}>
-        {level === "guided" ? "コーチ付き練習を始める" : "レース練習を始める"} <span aria-hidden="true">→</span>
-      </button>
       <p className="race-model-note">
-        信号時刻・権利表示・3艇身ゾーンはRRS 2025–2028を参照。艇速、ブロー、潮、相手艇AIは判断練習用の簡略モデルで、審問の代わりにはなりません。
+        信号・権利・ゾーンはRRS 2025–2028（26、10、18）を参照。艇速、ブロー、潮、相手艇AIは判断練習用の簡略モデルで、審問の代わりにはなりません。
       </p>
     </section>
   );
@@ -413,6 +405,7 @@ export function RaceSimulation({ onBack }: { onBack: () => void }) {
       <div className="race-mode">
         <RaceSetup
           config={config}
+          replay={replay}
           level={level}
           onChange={setConfig}
           onLevelChange={(nextLevel) => {
